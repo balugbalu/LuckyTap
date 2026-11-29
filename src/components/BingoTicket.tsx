@@ -18,7 +18,6 @@ interface BingoTicketProps {
 const BINGO_LETTERS = ['B', 'I', 'N', 'G', 'O'];
 
 function getLineCoordinates(line: CompletedBingoLine) {
-  // Cell centers in a 5x5 grid with ~2% gap: 9.2 + i * 20.4
   if (line.kind === 'horizontal') {
     const y = 9.2 + line.index * 20.4;
     return { x1: 4, y1: y, x2: 96, y2: y };
@@ -28,10 +27,8 @@ function getLineCoordinates(line: CompletedBingoLine) {
     return { x1: x, y1: 4, x2: x, y2: 96 };
   }
   if (line.index === 0) {
-    // Top-left to bottom-right diagonal
     return { x1: 5, y1: 5, x2: 95, y2: 95 };
   }
-  // Top-right to bottom-left diagonal
   return { x1: 95, y1: 5, x2: 5, y2: 95 };
 }
 
@@ -61,8 +58,8 @@ export function BingoTicket({
                   key={letter}
                   className={`flex h-9 items-center justify-center rounded-xl border font-display text-sm font-extrabold transition-all ${
                     lit
-                      ? 'border-amber-400/80 bg-amber-400/20 text-amber-200 shadow-[0_0_14px_-3px_rgba(245,158,11,0.55)]'
-                      : 'border-white/[0.07] bg-slate-950/50 text-slate-500'
+                      ? 'theme-secondary-box shadow-sm'
+                      : 'theme-panel theme-text-muted'
                   }`}
                 >
                   {letter}
@@ -70,7 +67,7 @@ export function BingoTicket({
               );
             })}
           </div>
-          <span className="shrink-0 font-mono text-xs font-semibold text-slate-400 tabular-nums">
+          <span className="shrink-0 font-mono text-xs font-bold theme-text-muted tabular-nums">
             {completedCount}/5 lines
           </span>
         </div>
@@ -86,6 +83,38 @@ export function BingoTicket({
               const isCurrent = currentNumber === num;
               const isWinningCell = winningCellKeys.has(`${rIdx}-${cIdx}`);
 
+              const tileStyle = isWinningCell
+                ? {
+                    background: 'var(--tile-win-bg)',
+                    borderColor: 'var(--tile-win-border)',
+                    color: 'var(--tile-win-text)',
+                  }
+                : isDaubed
+                ? {
+                    background: 'var(--tile-daubed-bg)',
+                    borderColor: 'var(--tile-daubed-border)',
+                    color: 'var(--tile-daubed-text)',
+                  }
+                : isCurrent
+                ? {
+                    background: 'var(--secondary-soft)',
+                    borderColor: 'var(--secondary)',
+                    color: 'var(--secondary-text)',
+                  }
+                : isCalled
+                ? {
+                    background: 'var(--tile-called-bg)',
+                    borderColor: 'var(--tile-called-border)',
+                    color: 'var(--tile-called-text)',
+                  }
+                : {
+                    background: 'var(--tile-bg)',
+                    borderColor: canPickUncalled
+                      ? 'var(--accent-border)'
+                      : 'var(--tile-border)',
+                    color: 'var(--tile-text)',
+                  };
+
               return (
                 <motion.button
                   key={`${rIdx}-${cIdx}-${num}`}
@@ -99,22 +128,15 @@ export function BingoTicket({
                     duration: 0.22,
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  aria-label={`Number ${num}${isDaubed ? ', daubed' : ''}${
+                  style={tileStyle}
+                  aria-label={`Number ${num}${isDaubed ? ', marked' : ''}${
                     isCalled ? ', called' : canPickUncalled ? ', tap to call' : ''
                   }`}
-                  className={`relative flex aspect-square min-h-[48px] items-center justify-center rounded-2xl border font-display text-lg font-bold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:text-xl ${
-                    isWinningCell
-                      ? 'border-amber-400 bg-amber-400/20 text-amber-100 shadow-[0_0_20px_-4px_rgba(245,158,11,0.5)]'
-                      : isDaubed
-                      ? 'border-emerald-400/80 bg-emerald-500/25 text-white shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2)]'
-                      : isCurrent
-                      ? 'border-amber-400/80 bg-amber-500/15 text-amber-200 ring-2 ring-amber-400/40'
-                      : isCalled
-                      ? 'border-emerald-400/45 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
-                      : canPickUncalled
-                      ? 'border-emerald-400/40 bg-slate-900/80 text-white hover:border-emerald-300 hover:bg-emerald-500/15'
-                      : 'border-white/[0.09] bg-slate-950/60 text-slate-100 hover:border-white/[0.2] hover:bg-white/[0.06]'
-                  } ${previewMode ? 'cursor-default' : 'cursor-pointer'}`}
+                  className={`relative flex aspect-square min-h-[48px] items-center justify-center rounded-2xl border-2 font-display text-lg font-extrabold tabular-nums transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:text-xl ${
+                    previewMode
+                      ? 'cursor-default'
+                      : 'cursor-pointer hover:brightness-105'
+                  }`}
                 >
                   <span>{num}</span>
 
@@ -123,11 +145,13 @@ export function BingoTicket({
                       initial={{ scale: 0, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{ type: 'spring', stiffness: 600, damping: 22 }}
-                      className={`absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full ${
-                        isWinningCell
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-emerald-400 text-slate-950'
-                      }`}
+                      className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full shadow"
+                      style={{
+                        backgroundColor: isWinningCell
+                          ? 'var(--secondary)'
+                          : 'var(--accent)',
+                        color: '#FFFFFF',
+                      }}
                     >
                       <Check className="h-2.5 w-2.5 stroke-[3]" />
                     </motion.span>
@@ -155,9 +179,9 @@ export function BingoTicket({
                   y1={coords.y1}
                   x2={coords.x2}
                   y2={coords.y2}
-                  stroke="#FBBF24"
-                  strokeOpacity={0.75}
-                  strokeWidth={2.2}
+                  stroke="#F59E0B"
+                  strokeOpacity={0.85}
+                  strokeWidth={2.4}
                   strokeLinecap="round"
                   initial={{ pathLength: 0, opacity: 0 }}
                   animate={{ pathLength: 1, opacity: 1 }}

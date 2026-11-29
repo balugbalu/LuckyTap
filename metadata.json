@@ -1,6 +1,6 @@
 {
   "name": "VelvetCall — P2P Bingo & Housie",
   "description": "Serverless peer-to-peer multiplayer Bingo (1–25) and Housie / Tambola (1–99) built with React, Tailwind CSS, and PeerJS WebRTC.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["camera"],
   "majorCapabilities": []
 }

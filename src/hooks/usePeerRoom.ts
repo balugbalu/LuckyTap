@@ -4,9 +4,12 @@ import confetti from 'canvas-confetti';
 import {
   ClientMessage,
   ConnectionPhase,
+  DEFAULT_HOUSIE_PRIZE_LIMITS,
   GameMode,
   GameTicket,
   HostMessage,
+  HousiePatternId,
+  HousiePrizeLimits,
   MODE_CONFIGS,
   PATTERN_LABELS,
   PatternId,
@@ -348,14 +351,37 @@ export function usePeerRoom() {
       const ticket = ticketsByPlayerIdRef.current.get(playerId);
       if (!player || !ticket) return;
 
-      // Check if this pattern prize was already awarded in this round
-      if (cur.winners.some((w) => w.pattern === pattern)) {
-        const reason = `${PATTERN_LABELS[pattern]} has already been claimed this round.`;
+      const sendReject = (reason: string) => {
         if (replyConn?.open) {
           replyConn.send({ type: 'WIN_REJECTED', reason } satisfies HostMessage);
         } else {
           pushToast(reason, 'error');
         }
+      };
+
+      const limit =
+        cur.mode === 'HOUSIE_99'
+          ? cur.housiePrizeLimits?.[pattern as HousiePatternId] ?? 0
+          : 1;
+
+      if (limit <= 0) {
+        sendReject(`${PATTERN_LABELS[pattern]} is not enabled for this round.`);
+        return;
+      }
+
+      const claimsForPattern = cur.winners.filter((w) => w.pattern === pattern);
+
+      if (claimsForPattern.some((w) => w.playerId === playerId)) {
+        sendReject(`You already claimed ${PATTERN_LABELS[pattern]} this round.`);
+        return;
+      }
+
+      if (claimsForPattern.length >= limit) {
+        sendReject(
+          limit === 1
+            ? `${PATTERN_LABELS[pattern]} has already been claimed this round.`
+            : `All ${limit} ${PATTERN_LABELS[pattern]} prizes have already been claimed.`
+        );
         return;
       }
 
@@ -368,27 +394,56 @@ export function usePeerRoom() {
       );
 
       if (!valid) {
-        const reason = `Claim rejected: ${PATTERN_LABELS[pattern]} is not yet complete against called numbers.`;
-        if (replyConn?.open) {
-          replyConn.send({ type: 'WIN_REJECTED', reason } satisfies HostMessage);
-        } else {
-          pushToast(reason, 'error');
-        }
+        sendReject(
+          `Cannot claim yet: ${PATTERN_LABELS[pattern]} isn't finished with called numbers.`
+        );
         return;
       }
 
+      const claimIndex = claimsForPattern.length + 1;
+      const patternLabel =
+        limit > 1
+          ? `${PATTERN_LABELS[pattern]} (#${claimIndex})`
+          : PATTERN_LABELS[pattern];
+
       const record: WinnerRecord = {
-        id: `${Date.now()}-${playerId}`,
+        id: `${Date.now()}-${playerId}-${pattern}`,
         playerId,
         playerName: player.name,
         pattern,
-        patternLabel: PATTERN_LABELS[pattern],
+        patternLabel,
         claimedAt: Date.now(),
         callCountAtWin: cur.calledNumbers.length,
       };
 
       const nextWinners = [...cur.winners, record];
-      const shouldFinish = pattern === 'FULL_HOUSE';
+
+      let shouldFinish = false;
+      if (cur.mode === 'BINGO_25') {
+        shouldFinish = pattern === 'FULL_HOUSE';
+      } else {
+        const limits = cur.housiePrizeLimits ?? DEFAULT_HOUSIE_PRIZE_LIMITS;
+        const playerCount = Math.max(1, cur.players.length);
+        const houseCap = Math.min(limits.FULL_HOUSE, playerCount);
+        const fullHouseCount = nextWinners.filter(
+          (w) => w.pattern === 'FULL_HOUSE'
+        ).length;
+        const allHousesClaimed = houseCap > 0 && fullHouseCount >= houseCap;
+
+        const housieKeys: HousiePatternId[] = [
+          'EARLY_FIVE',
+          'TOP_LINE',
+          'MIDDLE_LINE',
+          'BOTTOM_LINE',
+          'FULL_HOUSE',
+        ];
+        const allEnabledClaimed = housieKeys.every((key) => {
+          const cap = Math.min(limits[key] ?? 0, playerCount);
+          return nextWinners.filter((w) => w.pattern === key).length >= cap;
+        });
+
+        shouldFinish = allHousesClaimed || allEnabledClaimed;
+      }
 
       const nextState: PublicRoomState = {
         ...cur,
@@ -580,6 +635,7 @@ export function usePeerRoom() {
       roomName: string;
       mode: GameMode;
       privacy: RoomPrivacy;
+      housiePrizeLimits?: HousiePrizeLimits;
     }) => {
       destroyPeer();
       setErrorMessage(null);
@@ -592,6 +648,17 @@ export function usePeerRoom() {
       const accessKey = params.privacy === 'PRIVATE' ? generateAccessKey() : null;
       secretKeyRef.current = accessKey;
       setHostAccessKey(accessKey);
+
+      const clamp = (val: number, min: number, max: number) =>
+        Math.max(min, Math.min(max, Math.round(val)));
+      const rawLimits = params.housiePrizeLimits ?? DEFAULT_HOUSIE_PRIZE_LIMITS;
+      const sanitizedLimits: HousiePrizeLimits = {
+        FULL_HOUSE: clamp(rawLimits.FULL_HOUSE, 1, 5),
+        EARLY_FIVE: clamp(rawLimits.EARLY_FIVE, 0, 5),
+        TOP_LINE: clamp(rawLimits.TOP_LINE, 0, 5),
+        MIDDLE_LINE: clamp(rawLimits.MIDDLE_LINE, 0, 5),
+        BOTTOM_LINE: clamp(rawLimits.BOTTOM_LINE, 0, 5),
+      };
 
       const attemptPeerInit = (attemptsLeft: number) => {
         const roomId = generateRoomId();
@@ -627,6 +694,7 @@ export function usePeerRoom() {
             winners: [],
             roundNumber: 1,
             autoDrawIntervalSec: 0,
+            housiePrizeLimits: sanitizedLimits,
           };
 
           stateRef.current = initialState;
@@ -648,7 +716,7 @@ export function usePeerRoom() {
             return;
           }
           setErrorMessage(
-            err.message || 'Unable to establish peer-to-peer host signaling.'
+            err.message || 'Could not create the room. Please check your connection and try again.'
           );
           setConnectionPhase('IDLE');
         });
@@ -804,7 +872,7 @@ export function usePeerRoom() {
         if (err.type === 'peer-unavailable') {
           setErrorMessage(`Room "${cleanRoomId}" was not found or Host is offline.`);
         } else {
-          setErrorMessage(err.message || 'Peer connection error.');
+          setErrorMessage(err.message || 'Could not connect to the room.');
         }
         setConnectionPhase('IDLE');
       });
@@ -830,6 +898,36 @@ export function usePeerRoom() {
       } satisfies ClientMessage);
     }
   }, [myPlayerId]);
+
+  const updateHousiePrizeLimits = useCallback(
+    (limits: HousiePrizeLimits) => {
+      const cur = stateRef.current;
+      if (
+        !isHostRef.current ||
+        !cur ||
+        cur.phase !== 'LOBBY' ||
+        cur.mode !== 'HOUSIE_99'
+      ) {
+        return;
+      }
+      const clamp = (val: number, min: number, max: number) =>
+        Math.max(min, Math.min(max, Math.round(val)));
+
+      const sanitized: HousiePrizeLimits = {
+        FULL_HOUSE: clamp(limits.FULL_HOUSE, 1, 5),
+        EARLY_FIVE: clamp(limits.EARLY_FIVE, 0, 5),
+        TOP_LINE: clamp(limits.TOP_LINE, 0, 5),
+        MIDDLE_LINE: clamp(limits.MIDDLE_LINE, 0, 5),
+        BOTTOM_LINE: clamp(limits.BOTTOM_LINE, 0, 5),
+      };
+
+      broadcastState({
+        ...cur,
+        housiePrizeLimits: sanitized,
+      });
+    },
+    [broadcastState]
+  );
 
   const startGame = useCallback(() => {
     const cur = stateRef.current;
@@ -925,7 +1023,7 @@ export function usePeerRoom() {
     (num: number): boolean => {
       const cur = stateRef.current;
       if (!cur || cur.phase === 'LOBBY') {
-        pushToast('Wait for the Host to start the game before daubing.', 'info');
+        pushToast('Wait for the Host to start the game before marking numbers.', 'info');
         return false;
       }
       if (!cur.calledNumbers.includes(num)) {
@@ -1044,6 +1142,7 @@ export function usePeerRoom() {
     joinRoom,
     leaveRoom,
     shuffleTicket,
+    updateHousiePrizeLimits,
     startGame,
     pickBingoNumber,
     drawHousieNumber,

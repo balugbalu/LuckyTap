@@ -40,7 +40,7 @@ export function HousieTicket({
         {COL_LABELS.map((label) => (
           <div
             key={label}
-            className="text-center font-mono text-[10px] font-medium text-slate-500 tabular-nums sm:text-[11px]"
+            className="text-center font-mono text-[10px] font-bold theme-text-muted tabular-nums sm:text-[11px]"
           >
             {label}
           </div>
@@ -57,9 +57,16 @@ export function HousieTicket({
                   <div
                     key={`${rIdx}-${cIdx}-blank`}
                     aria-hidden="true"
-                    className="flex min-h-[46px] sm:min-h-[56px] items-center justify-center rounded-xl border border-white/[0.04] bg-slate-950/35"
+                    className="flex min-h-[46px] sm:min-h-[56px] items-center justify-center rounded-xl border"
+                    style={{
+                      background: 'var(--tile-blank-bg)',
+                      borderColor: 'var(--tile-blank-border)',
+                    }}
                   >
-                    <span className="h-1.5 w-1.5 rounded-full bg-white/[0.07]" />
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{ backgroundColor: 'var(--tile-blank-dot)' }}
+                    />
                   </div>
                 );
               }
@@ -68,6 +75,36 @@ export function HousieTicket({
               const isDaubed = daubedSet.has(cell);
               const isCurrent = currentNumber === cell;
               const isWinningCell = winningCellKeys.has(`${rIdx}-${cIdx}`);
+
+              const tileStyle = isWinningCell
+                ? {
+                    background: 'var(--tile-win-bg)',
+                    borderColor: 'var(--tile-win-border)',
+                    color: 'var(--tile-win-text)',
+                  }
+                : isDaubed
+                ? {
+                    background: 'var(--tile-daubed-bg)',
+                    borderColor: 'var(--tile-daubed-border)',
+                    color: 'var(--tile-daubed-text)',
+                  }
+                : isCurrent
+                ? {
+                    background: 'var(--secondary-soft)',
+                    borderColor: 'var(--secondary)',
+                    color: 'var(--secondary-text)',
+                  }
+                : isCalled
+                ? {
+                    background: 'var(--tile-called-bg)',
+                    borderColor: 'var(--tile-called-border)',
+                    color: 'var(--tile-called-text)',
+                  }
+                : {
+                    background: 'var(--tile-bg)',
+                    borderColor: 'var(--tile-border)',
+                    color: 'var(--tile-text)',
+                  };
 
               return (
                 <motion.button
@@ -82,20 +119,15 @@ export function HousieTicket({
                     duration: 0.22,
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  aria-label={`Number ${cell}${isDaubed ? ', daubed' : ''}${
+                  style={tileStyle}
+                  aria-label={`Number ${cell}${isDaubed ? ', marked' : ''}${
                     isCalled ? ', called' : ''
                   }`}
-                  className={`relative flex min-h-[46px] sm:min-h-[56px] items-center justify-center rounded-xl border font-display text-sm font-bold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:text-lg ${
-                    isWinningCell
-                      ? 'border-amber-400 bg-amber-400/20 text-amber-100 shadow-[0_0_16px_-4px_rgba(245,158,11,0.5)]'
-                      : isDaubed
-                      ? 'border-emerald-400/80 bg-emerald-500/25 text-white shadow-[inset_0_1px_0_0_rgba(255,255,255,0.2)]'
-                      : isCurrent
-                      ? 'border-amber-400/80 bg-amber-500/15 text-amber-200 ring-2 ring-amber-400/40'
-                      : isCalled
-                      ? 'border-emerald-400/45 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
-                      : 'border-white/[0.1] bg-slate-900/75 text-slate-100 hover:border-white/[0.22] hover:bg-white/[0.08]'
-                  } ${previewMode ? 'cursor-default' : 'cursor-pointer'}`}
+                  className={`relative flex min-h-[46px] sm:min-h-[56px] items-center justify-center rounded-xl border-2 font-display text-sm font-extrabold tabular-nums transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:text-lg ${
+                    previewMode
+                      ? 'cursor-default'
+                      : 'cursor-pointer hover:brightness-105'
+                  }`}
                 >
                   <span>{cell}</span>
                   {isDaubed && (
@@ -103,11 +135,13 @@ export function HousieTicket({
                       initial={{ scale: 0, opacity: 0 }}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{ type: 'spring', stiffness: 600, damping: 22 }}
-                      className={`absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full ${
-                        isWinningCell
-                          ? 'bg-amber-400 text-slate-950'
-                          : 'bg-emerald-400 text-slate-950'
-                      }`}
+                      className="absolute right-1 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full shadow"
+                      style={{
+                        backgroundColor: isWinningCell
+                          ? 'var(--secondary)'
+                          : 'var(--accent)',
+                        color: '#FFFFFF',
+                      }}
                     >
                       <Check className="h-2.5 w-2.5 stroke-[3]" />
                     </motion.span>

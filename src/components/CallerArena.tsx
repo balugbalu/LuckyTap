@@ -45,7 +45,7 @@ export function CallerArena({
       {/* Top Spotlight: Current Called Number & Recent History */}
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
-          <div className="relative flex h-20 w-20 shrink-0 items-center justify-center rounded-3xl border border-amber-400/40 bg-gradient-to-br from-amber-400/20 via-slate-900/80 to-emerald-500/15 shadow-[0_0_32px_-8px_rgba(245,158,11,0.45)]">
+          <div className="theme-secondary-box relative flex h-20 w-20 shrink-0 items-center justify-center rounded-3xl shadow-lg">
             <AnimatePresence mode="popLayout">
               {roomState.currentNumber !== null ? (
                 <motion.span
@@ -54,12 +54,12 @@ export function CallerArena({
                   animate={{ scale: 1, opacity: 1 }}
                   exit={{ scale: 0.7, opacity: 0 }}
                   transition={{ type: 'spring', stiffness: 460, damping: 22 }}
-                  className="font-display text-4xl font-extrabold text-amber-300 tabular-nums"
+                  className="font-display text-4xl font-extrabold tabular-nums"
                 >
                   {roomState.currentNumber}
                 </motion.span>
               ) : (
-                <span className="font-display text-2xl font-bold text-slate-600">
+                <span className="font-display text-2xl font-bold opacity-50">
                   —
                 </span>
               )}
@@ -67,29 +67,27 @@ export function CallerArena({
           </div>
 
           <div>
-            <div className="text-xs font-medium text-slate-400">
+            <div className="text-xs font-medium theme-text-muted">
               Current Called Number ·{' '}
-              <span className="font-mono text-slate-200 tabular-nums">
+              <span className="font-mono font-bold theme-text tabular-nums">
                 {roomState.calledNumbers.length}/{cfg.maxNumber}
               </span>
             </div>
-            <div className="mt-1 font-display text-xl font-bold text-white">
+            <div className="mt-1 font-display text-xl font-bold theme-text">
               {roomState.currentNumber !== null
                 ? `Number ${roomState.currentNumber}`
-                : 'Awaiting First Number'}
+                : 'Waiting for First Number'}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-slate-400 mr-1">Recent:</span>
+              <span className="text-xs theme-text-muted mr-1">Recent:</span>
               {recentCalls.length === 0 ? (
-                <span className="text-xs text-slate-500">None yet</span>
+                <span className="text-xs theme-text-muted">None yet</span>
               ) : (
                 recentCalls.map((n, idx) => (
                   <span
                     key={n}
-                    className={`inline-flex h-7 min-w-[28px] items-center justify-center rounded-lg px-1.5 font-mono text-xs font-semibold tabular-nums ${
-                      idx === 0
-                        ? 'border border-amber-400/50 bg-amber-400/15 text-amber-200'
-                        : 'border border-white/[0.08] bg-white/[0.04] text-slate-300'
+                    className={`inline-flex h-7 min-w-[28px] items-center justify-center rounded-lg border px-1.5 font-mono text-xs font-bold tabular-nums ${
+                      idx === 0 ? 'theme-secondary-box' : 'theme-panel'
                     }`}
                   >
                     {n}
@@ -111,7 +109,7 @@ export function CallerArena({
                   disabled={
                     roomState.phase !== 'PLAYING' || remainingCount === 0
                   }
-                  className="inline-flex min-h-[50px] w-full sm:w-auto items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-amber-500 px-6 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition-all hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="theme-cta inline-flex min-h-[50px] w-full sm:w-auto items-center justify-center gap-2.5 rounded-2xl px-6 py-3 text-sm font-bold transition-all hover:brightness-105 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Dices className="h-5 w-5" />
                   <span>
@@ -122,8 +120,8 @@ export function CallerArena({
                 </button>
 
                 {/* Auto-Draw Interval Controls */}
-                <div className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-slate-950/60 p-1">
-                  <span className="flex items-center gap-1 px-2 text-xs text-slate-400">
+                <div className="theme-panel flex items-center gap-1.5 rounded-xl p-1">
+                  <span className="flex items-center gap-1 px-2 text-xs theme-text-muted">
                     <Timer className="h-3.5 w-3.5" />
                     Auto
                   </span>
@@ -133,10 +131,10 @@ export function CallerArena({
                       type="button"
                       disabled={roomState.phase !== 'PLAYING'}
                       onClick={() => onSetAutoDraw(sec)}
-                      className={`min-h-[34px] rounded-lg px-2.5 font-mono text-xs font-semibold transition-colors ${
+                      className={`min-h-[34px] rounded-lg px-2.5 font-mono text-xs font-bold transition-colors ${
                         roomState.autoDrawIntervalSec === sec
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-300 hover:bg-white/[0.06]'
+                          ? 'theme-cta'
+                          : 'theme-text hover:opacity-80'
                       }`}
                     >
                       {sec === 0 ? 'Off' : `${sec}s`}
@@ -145,14 +143,14 @@ export function CallerArena({
                 </div>
               </>
             ) : (
-              <div className="rounded-2xl border border-white/[0.08] bg-slate-950/50 px-4 py-3 text-right">
-                <div className="text-xs font-semibold text-slate-200">
-                  Blind Host Draw Mode
+              <div className="theme-panel rounded-2xl px-4 py-3 text-right">
+                <div className="text-xs font-bold theme-text">
+                  Host Draws Numbers
                 </div>
-                <div className="mt-0.5 text-xs text-slate-400">
+                <div className="mt-0.5 text-xs theme-text-muted">
                   {roomState.autoDrawIntervalSec > 0
-                    ? `Auto-drawing every ${roomState.autoDrawIntervalSec}s`
-                    : `${remainingCount} numbers remaining in pool`}
+                    ? `Drawing automatically every ${roomState.autoDrawIntervalSec}s`
+                    : `${remainingCount} numbers left`}
                 </div>
               </div>
             )}
@@ -162,24 +160,23 @@ export function CallerArena({
 
       {/* Mode 1: Bingo 25 Turn Spotlight & Round-Robin Order */}
       {roomState.mode === 'BINGO_25' && (
-        <div className="mt-5 border-t border-white/[0.08] pt-4 space-y-3">
+        <div
+          className="mt-5 border-t pt-4 space-y-3"
+          style={{ borderColor: 'var(--surface-border)' }}
+        >
           <div
             className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 ${
               roomState.phase === 'FINISHED'
-                ? 'border-amber-400/35 bg-amber-500/10'
+                ? 'theme-secondary-box'
                 : isMyTurn
-                ? 'border-emerald-400/60 bg-emerald-500/18 shadow-[0_0_24px_-6px_rgba(16,185,129,0.45)]'
-                : 'border-amber-400/40 bg-amber-500/10'
+                ? 'theme-accent-box'
+                : 'theme-secondary-box'
             }`}
           >
             <div className="flex items-center gap-3">
               <div
                 className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                  roomState.phase === 'FINISHED'
-                    ? 'bg-amber-400/20 text-amber-300'
-                    : isMyTurn
-                    ? 'bg-emerald-400 text-slate-950'
-                    : 'bg-amber-400/20 text-amber-300'
+                  isMyTurn ? 'theme-cta' : 'theme-panel'
                 }`}
               >
                 {isMyTurn ? (
@@ -189,14 +186,14 @@ export function CallerArena({
                 )}
               </div>
               <div>
-                <div className="font-display text-sm font-extrabold text-white sm:text-base">
+                <div className="font-display text-sm font-extrabold theme-text sm:text-base">
                   {roomState.phase === 'FINISHED'
                     ? 'Round Complete'
                     : isMyTurn
                     ? 'Your Turn to Pick'
                     : `${activePlayer?.name || 'Player'}'s Turn to Pick`}
                 </div>
-                <div className="text-xs text-slate-300">
+                <div className="text-xs theme-text-soft">
                   {roomState.phase === 'FINISHED'
                     ? 'All numbers locked'
                     : isMyTurn
@@ -205,7 +202,7 @@ export function CallerArena({
                 </div>
               </div>
             </div>
-            <span className="text-xs font-mono font-semibold text-slate-200 tabular-nums">
+            <span className="text-xs font-mono font-bold theme-text tabular-nums">
               {remainingCount} left
             </span>
           </div>
@@ -213,7 +210,9 @@ export function CallerArena({
           {/* Round-Robin Turn Order Strip */}
           {roomState.phase === 'PLAYING' && (
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-400 font-medium mr-1">Turn order:</span>
+              <span className="theme-text-muted font-medium mr-1">
+                Turn order:
+              </span>
               {roomState.players
                 .filter((p) => p.connected)
                 .map((p, idx, arr) => {
@@ -230,27 +229,23 @@ export function CallerArena({
                   return (
                     <div
                       key={p.id}
-                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 font-medium ${
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 font-semibold ${
                         isCurrent
                           ? isSelf
-                            ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 font-bold'
-                            : 'border-amber-400/70 bg-amber-500/20 text-amber-200 font-bold'
-                          : 'border-white/[0.08] bg-slate-950/50 text-slate-400'
+                            ? 'theme-accent-box font-bold'
+                            : 'theme-secondary-box font-bold'
+                          : 'theme-panel theme-text-muted'
                       }`}
                     >
-                      <span className="font-mono text-[11px] tabular-nums opacity-70">
+                      <span className="font-mono text-[11px] tabular-nums opacity-75">
                         {idx + 1}.
                       </span>
                       <span>{isSelf ? `${p.name} (You)` : p.name}</span>
                       {isCurrent && (
-                        <span className="text-[11px] font-semibold">
-                          · Picking
-                        </span>
+                        <span className="text-[11px] font-bold">· Picking</span>
                       )}
                       {!isCurrent && isNext && (
-                        <span className="text-[11px] text-slate-500">
-                          · Next
-                        </span>
+                        <span className="text-[11px] opacity-75">· Next</span>
                       )}
                     </div>
                   );
@@ -262,14 +257,17 @@ export function CallerArena({
 
       {/* Mode 2: Housie 99 Master Call Board Toggle */}
       {roomState.mode === 'HOUSIE_99' && (
-        <div className="mt-5 border-t border-white/[0.08] pt-4">
+        <div
+          className="mt-5 border-t pt-4"
+          style={{ borderColor: 'var(--surface-border)' }}
+        >
           <button
             type="button"
             onClick={() => setShowMasterBoard((v) => !v)}
-            className="flex w-full min-h-[44px] items-center justify-between rounded-xl border border-white/[0.08] bg-slate-950/45 px-4 py-2 text-xs font-semibold text-slate-300 transition-colors hover:bg-white/[0.06]"
+            className="theme-panel flex w-full min-h-[44px] items-center justify-between rounded-xl px-4 py-2 text-xs font-bold transition-opacity hover:opacity-85"
           >
             <span>
-              Master Call Board (1–99) · {roomState.calledNumbers.length} Called
+              All Numbers (1–99) · {roomState.calledNumbers.length} Called
             </span>
             {showMasterBoard ? (
               <ChevronUp className="h-4 w-4" />
@@ -286,12 +284,12 @@ export function CallerArena({
                 return (
                   <div
                     key={num}
-                    className={`flex h-8 items-center justify-center rounded-lg font-mono text-xs font-semibold tabular-nums ${
+                    className={`flex h-8 items-center justify-center rounded-lg border font-mono text-xs font-bold tabular-nums ${
                       isCurrent
-                        ? 'border border-amber-400 bg-amber-400/25 text-amber-200'
+                        ? 'theme-secondary-box'
                         : isCalled
-                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                        : 'bg-slate-950/50 text-slate-600 border border-white/[0.04]'
+                        ? 'theme-accent-box'
+                        : 'theme-panel opacity-50'
                     }`}
                   >
                     {num}

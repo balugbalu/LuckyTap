@@ -38,7 +38,10 @@ Most online Bingo and Tambola apps require paid servers, user accounts, or third
 - **Ticket:** `5×5` grid containing unique random numbers from `1` to `25`.
 - **Single-Ticket Rotating Selection:** Players take turns in round-robin order. On your turn, simply tap any uncalled number directly on your `5×5` ticket to call, broadcast, and stamp it.
 - **Winning Patterns:**
-  - **Single Line** (any Row, Column, or Main Diagonal)
+  - **Horizontal Line** (any Row)
+  - **Vertical Line** (any Column)
+  - **Diagonal Line** (either Diagonal)
+  - **5 Straight Lines (BINGO)**
   - **Four Corners**
   - **Full House** (all 25 numbers)
 

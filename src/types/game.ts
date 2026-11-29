@@ -41,6 +41,22 @@ export interface WinnerRecord {
   callCountAtWin: number;
 }
 
+export interface HousiePrizeLimits {
+  FULL_HOUSE: number;
+  EARLY_FIVE: number;
+  TOP_LINE: number;
+  MIDDLE_LINE: number;
+  BOTTOM_LINE: number;
+}
+
+export const DEFAULT_HOUSIE_PRIZE_LIMITS: HousiePrizeLimits = {
+  FULL_HOUSE: 1,
+  EARLY_FIVE: 1,
+  TOP_LINE: 1,
+  MIDDLE_LINE: 1,
+  BOTTOM_LINE: 1,
+};
+
 export interface PublicRoomState {
   roomId: string;
   roomName: string;
@@ -56,6 +72,7 @@ export interface PublicRoomState {
   winners: WinnerRecord[];
   roundNumber: number;
   autoDrawIntervalSec: number; // 0 = off, used in HOUSIE_99
+  housiePrizeLimits: HousiePrizeLimits;
 }
 
 export interface ModeConfig {
@@ -87,7 +104,7 @@ export const MODE_CONFIGS: Record<GameMode, ModeConfig> = {
     maxNumber: 99,
     minPlayers: 2,
     maxPlayers: 100,
-    turnRuleDescription: 'Host triggers blind cryptographic draws from 1–99.',
+    turnRuleDescription: 'Host draws random numbers from 1–99 (with optional timer).',
     ticketDescription: '3×9 classic grid with 15 numbers sorted by column.',
   },
 };
@@ -98,7 +115,7 @@ export const PATTERN_LABELS: Record<PatternId, string> = {
   DIAGONAL_LINE: 'Diagonal Line',
   BINGO_FIVE_LINES: '5 Straight Lines (BINGO)',
   FOUR_CORNERS: 'Four Corners',
-  EARLY_FIVE: 'Early Five',
+  EARLY_FIVE: 'Jaldi 5 (Early Five)',
   TOP_LINE: 'Top Line',
   MIDDLE_LINE: 'Middle Line',
   BOTTOM_LINE: 'Bottom Line',

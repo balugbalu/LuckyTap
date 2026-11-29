@@ -1,20 +1,46 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { usePeerRoom } from './hooks/usePeerRoom';
 import { soundEngine } from './utils/sound';
+import { GameMode, GameTicket, MODE_CONFIGS } from './types/game';
+import {
+  AppThemeId,
+  getSavedTheme,
+  THEME_OPTIONS,
+  THEME_STORAGE_KEY,
+} from './types/theme';
 import { Header } from './components/Header';
 import { EntryScreen } from './components/EntryScreen';
 import { LobbyBento } from './components/LobbyBento';
 import { GameArena } from './components/GameArena';
+import { SoloTicketArena } from './components/SoloTicketArena';
 import { WinnerModal } from './components/WinnerModal';
 
 export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [theme, setTheme] = useState<AppThemeId>(() => getSavedTheme());
+  const [soloGame, setSoloGame] = useState<{
+    mode: GameMode;
+    ticket: GameTicket;
+  } | null>(null);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {}
+  }, [theme]);
+
+  const activeThemeOption =
+    THEME_OPTIONS.find((t) => t.id === theme) ?? THEME_OPTIONS[0];
 
   const initialRoomCode = useMemo(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      return (params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+      return (params.get('room') || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '')
+        .slice(0, 6);
     } catch {
       return '';
     }
@@ -40,6 +66,7 @@ export default function App() {
     joinRoom,
     leaveRoom,
     shuffleTicket,
+    updateHousiePrizeLimits,
     startGame,
     pickBingoNumber,
     drawHousieNumber,
@@ -56,68 +83,114 @@ export default function App() {
     setSoundEnabled(next);
   };
 
+  const inOnlineRoom =
+    connectionPhase === 'IN_ROOM' &&
+    Boolean(roomState) &&
+    Boolean(myPlayerId) &&
+    Boolean(myTicket);
+
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[#0B0F19] text-slate-100">
-      {/* Subtle Ambient Obsidian Radial Glows */}
+    <div className="app-shell relative min-h-screen overflow-x-hidden">
+      {/* Personal Player-Level Theme Background Image + Subtle Ambient Glows */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden"
       >
-        <div className="absolute -left-32 -top-32 h-[420px] w-[420px] rounded-full bg-emerald-500/[0.07] blur-[120px]" />
-        <div className="absolute -right-32 top-1/3 h-[380px] w-[380px] rounded-full bg-amber-500/[0.06] blur-[120px]" />
+        {activeThemeOption.imageUrl && (
+          <>
+            <img
+              src={activeThemeOption.imageUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
+            <div
+              className="absolute inset-0"
+              style={{ backgroundColor: activeThemeOption.backdropOverlay }}
+            />
+          </>
+        )}
+        <div
+          className="absolute -left-32 -top-32 h-[420px] w-[420px] rounded-full blur-[120px]"
+          style={{ background: 'var(--glow-1)' }}
+        />
+        <div
+          className="absolute -right-32 top-1/3 h-[380px] w-[380px] rounded-full blur-[120px]"
+          style={{ background: 'var(--glow-2)' }}
+        />
       </div>
 
       <div className="relative z-10 flex min-h-screen flex-col">
         <Header
-          roomState={roomState}
-          myPlayerId={myPlayerId}
+          roomState={inOnlineRoom ? roomState : null}
+          myPlayerId={inOnlineRoom ? myPlayerId : null}
+          soloModeLabel={
+            !inOnlineRoom && soloGame
+              ? MODE_CONFIGS[soloGame.mode].shortLabel
+              : null
+          }
           soundEnabled={soundEnabled}
+          theme={theme}
+          onChangeTheme={setTheme}
           onToggleSound={handleToggleSound}
           onLeaveRoom={leaveRoom}
+          onExitSolo={() => setSoloGame(null)}
         />
 
-        {connectionPhase !== 'IN_ROOM' || !roomState || !myPlayerId || !myTicket ? (
+        {inOnlineRoom && roomState && myPlayerId && myTicket ? (
+          roomState.phase === 'LOBBY' ? (
+            <LobbyBento
+              roomState={roomState}
+              myPlayerId={myPlayerId}
+              isHost={isHost}
+              myTicket={myTicket}
+              hostAccessKey={hostAccessKey}
+              onShuffleTicket={shuffleTicket}
+              onUpdateHousiePrizeLimits={updateHousiePrizeLimits}
+              onStartGame={startGame}
+            />
+          ) : (
+            <GameArena
+              roomState={roomState}
+              myPlayerId={myPlayerId}
+              isHost={isHost}
+              myTicket={myTicket}
+              daubedNumbers={daubedNumbers}
+              autoDaub={autoDaub}
+              onToggleAutoDaub={() => setAutoDaub((v) => !v)}
+              onToggleDaub={toggleDaubNumber}
+              onPickBingoNumber={pickBingoNumber}
+              onDrawHousieNumber={drawHousieNumber}
+              onSetAutoDraw={setAutoDrawInterval}
+              onClaimWin={claimWin}
+              onPlayAgain={playAgain}
+              onFinishRound={finishRoundEarly}
+            />
+          )
+        ) : soloGame ? (
+          <SoloTicketArena
+            initialMode={soloGame.mode}
+            initialTicket={soloGame.ticket}
+            onExit={() => setSoloGame(null)}
+          />
+        ) : (
           <EntryScreen
             initialRoomCode={initialRoomCode}
             connectionPhase={connectionPhase}
             pendingAuthInfo={pendingAuthInfo}
             errorMessage={errorMessage}
+            theme={theme}
+            onChangeTheme={setTheme}
             onClearError={() => setErrorMessage(null)}
             onCreateRoom={createRoom}
             onJoinRoom={joinRoom}
-          />
-        ) : roomState.phase === 'LOBBY' ? (
-          <LobbyBento
-            roomState={roomState}
-            myPlayerId={myPlayerId}
-            isHost={isHost}
-            myTicket={myTicket}
-            hostAccessKey={hostAccessKey}
-            onShuffleTicket={shuffleTicket}
-            onStartGame={startGame}
-          />
-        ) : (
-          <GameArena
-            roomState={roomState}
-            myPlayerId={myPlayerId}
-            isHost={isHost}
-            myTicket={myTicket}
-            daubedNumbers={daubedNumbers}
-            autoDaub={autoDaub}
-            onToggleAutoDaub={() => setAutoDaub((v) => !v)}
-            onToggleDaub={toggleDaubNumber}
-            onPickBingoNumber={pickBingoNumber}
-            onDrawHousieNumber={drawHousieNumber}
-            onSetAutoDraw={setAutoDrawInterval}
-            onClaimWin={claimWin}
-            onPlayAgain={playAgain}
-            onFinishRound={finishRoundEarly}
+            onStartSolo={(mode, ticket) => setSoloGame({ mode, ticket })}
           />
         )}
       </div>
 
       {/* Winner Celebration Modal */}
-      {roomState && (
+      {inOnlineRoom && roomState && (
         <WinnerModal
           winner={latestWinnerBanner}
           roomState={roomState}
@@ -139,12 +212,12 @@ export default function App() {
               initial={{ opacity: 0, y: -10, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.96 }}
-              className={`rounded-2xl border px-4 py-3 text-xs font-semibold shadow-xl backdrop-blur-xl ${
+              className={`rounded-2xl border px-4 py-3 text-xs font-bold shadow-xl backdrop-blur-xl ${
                 toast.variant === 'error'
-                  ? 'border-rose-500/40 bg-rose-950/90 text-rose-100'
+                  ? 'border-rose-500/50 bg-rose-950/92 text-rose-100'
                   : toast.variant === 'success'
-                  ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-100'
-                  : 'border-white/[0.12] bg-slate-900/90 text-slate-100'
+                  ? 'border-emerald-500/50 bg-emerald-950/92 text-emerald-100'
+                  : 'glass-surface theme-text'
               }`}
             >
               {toast.message}
