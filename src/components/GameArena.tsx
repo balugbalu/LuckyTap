@@ -44,9 +44,12 @@ interface GameArenaProps {
 }
 
 const BINGO_PATTERN_ORDER: PatternId[] = [
-  'FULL_HOUSE',
+  'BINGO_FIVE_LINES',
+  'HORIZONTAL_LINE',
+  'VERTICAL_LINE',
+  'DIAGONAL_LINE',
   'FOUR_CORNERS',
-  'SINGLE_LINE',
+  'FULL_HOUSE',
 ];
 
 const HOUSIE_PATTERN_ORDER: PatternId[] = [
@@ -273,6 +276,7 @@ export function GameArena({
                   calledSet={calledSet}
                   daubedSet={daubedSet}
                   winningCellKeys={evaluation.winningCellKeys}
+                  completedLines={evaluation.completedLines}
                   currentNumber={roomState.currentNumber}
                   canPickUncalled={isMyBingoTurn}
                   onCellTap={handleBingoCellTap}

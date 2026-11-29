@@ -2,7 +2,13 @@ export type GameMode = 'BINGO_25' | 'HOUSIE_99';
 export type RoomPrivacy = 'PUBLIC' | 'PRIVATE';
 export type RoomPhase = 'LOBBY' | 'PLAYING' | 'FINISHED';
 
-export type BingoPatternId = 'SINGLE_LINE' | 'FOUR_CORNERS' | 'FULL_HOUSE';
+export type BingoPatternId =
+  | 'HORIZONTAL_LINE'
+  | 'VERTICAL_LINE'
+  | 'DIAGONAL_LINE'
+  | 'BINGO_FIVE_LINES'
+  | 'FOUR_CORNERS'
+  | 'FULL_HOUSE';
 export type HousiePatternId =
   | 'EARLY_FIVE'
   | 'TOP_LINE'
@@ -87,7 +93,10 @@ export const MODE_CONFIGS: Record<GameMode, ModeConfig> = {
 };
 
 export const PATTERN_LABELS: Record<PatternId, string> = {
-  SINGLE_LINE: 'Single Line',
+  HORIZONTAL_LINE: 'Horizontal Line',
+  VERTICAL_LINE: 'Vertical Line',
+  DIAGONAL_LINE: 'Diagonal Line',
+  BINGO_FIVE_LINES: '5 Straight Lines (BINGO)',
   FOUR_CORNERS: 'Four Corners',
   EARLY_FIVE: 'Early Five',
   TOP_LINE: 'Top Line',

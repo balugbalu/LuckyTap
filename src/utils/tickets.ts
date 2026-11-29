@@ -253,10 +253,16 @@ export function getTicketNumbers(ticket: GameTicket): number[] {
   return nums;
 }
 
+export interface CompletedBingoLine {
+  kind: 'horizontal' | 'vertical' | 'diagonal';
+  index: number; // row 0..4, col 0..4, or diagonal 0 (main \) / 1 (anti /)
+}
+
 export interface PatternEvaluation {
   claimablePatterns: PatternId[];
   boardCompletedPatterns: PatternId[];
   winningCellKeys: Set<string>;
+  completedLines: CompletedBingoLine[];
 }
 
 export function evaluateBingoPatterns(
@@ -271,23 +277,33 @@ export function evaluateBingoPatterns(
   const claimable = new Set<BingoPatternId>();
   const boardCompleted = new Set<BingoPatternId>();
   const winningCellKeys = new Set<string>();
+  const completedLines: CompletedBingoLine[] = [];
 
-  const checkGroup = (
+  let boardLineCount = 0;
+  let daubedLineCount = 0;
+
+  const checkLine = (
     coords: [number, number][],
-    pattern: BingoPatternId
+    pattern: BingoPatternId,
+    lineMeta: CompletedBingoLine
   ) => {
     const allBoard = coords.every(([r, c]) => isCalled(r, c));
     const allDaubed = coords.every(([r, c]) => isDaubedAndCalled(r, c));
-    if (allBoard) boardCompleted.add(pattern);
+    if (allBoard) {
+      boardCompleted.add(pattern);
+      boardLineCount++;
+    }
     if (allDaubed) {
       claimable.add(pattern);
+      daubedLineCount++;
+      completedLines.push(lineMeta);
       coords.forEach(([r, c]) => winningCellKeys.add(`${r}-${c}`));
     }
   };
 
-  // 5 Rows
+  // 5 Horizontal Rows
   for (let r = 0; r < 5; r++) {
-    checkGroup(
+    checkLine(
       [
         [r, 0],
         [r, 1],
@@ -295,13 +311,14 @@ export function evaluateBingoPatterns(
         [r, 3],
         [r, 4],
       ],
-      'SINGLE_LINE'
+      'HORIZONTAL_LINE',
+      { kind: 'horizontal', index: r }
     );
   }
 
-  // 5 Columns
+  // 5 Vertical Columns
   for (let c = 0; c < 5; c++) {
-    checkGroup(
+    checkLine(
       [
         [0, c],
         [1, c],
@@ -309,12 +326,13 @@ export function evaluateBingoPatterns(
         [3, c],
         [4, c],
       ],
-      'SINGLE_LINE'
+      'VERTICAL_LINE',
+      { kind: 'vertical', index: c }
     );
   }
 
   // 2 Diagonals
-  checkGroup(
+  checkLine(
     [
       [0, 0],
       [1, 1],
@@ -322,9 +340,10 @@ export function evaluateBingoPatterns(
       [3, 3],
       [4, 4],
     ],
-    'SINGLE_LINE'
+    'DIAGONAL_LINE',
+    { kind: 'diagonal', index: 0 }
   );
-  checkGroup(
+  checkLine(
     [
       [0, 4],
       [1, 3],
@@ -332,19 +351,28 @@ export function evaluateBingoPatterns(
       [3, 1],
       [4, 0],
     ],
-    'SINGLE_LINE'
+    'DIAGONAL_LINE',
+    { kind: 'diagonal', index: 1 }
   );
 
+  // 5 Straight Lines (B-I-N-G-O)
+  if (boardLineCount >= 5) boardCompleted.add('BINGO_FIVE_LINES');
+  if (daubedLineCount >= 5) claimable.add('BINGO_FIVE_LINES');
+
   // Four Corners
-  checkGroup(
-    [
-      [0, 0],
-      [0, 4],
-      [4, 0],
-      [4, 4],
-    ],
-    'FOUR_CORNERS'
-  );
+  const cornerCoords: [number, number][] = [
+    [0, 0],
+    [0, 4],
+    [4, 0],
+    [4, 4],
+  ];
+  if (cornerCoords.every(([r, c]) => isCalled(r, c))) {
+    boardCompleted.add('FOUR_CORNERS');
+  }
+  if (cornerCoords.every(([r, c]) => isDaubedAndCalled(r, c))) {
+    claimable.add('FOUR_CORNERS');
+    cornerCoords.forEach(([r, c]) => winningCellKeys.add(`${r}-${c}`));
+  }
 
   // Full House
   const allCoords: [number, number][] = [];
@@ -353,12 +381,19 @@ export function evaluateBingoPatterns(
       allCoords.push([r, c]);
     }
   }
-  checkGroup(allCoords, 'FULL_HOUSE');
+  if (allCoords.every(([r, c]) => isCalled(r, c))) {
+    boardCompleted.add('FULL_HOUSE');
+  }
+  if (allCoords.every(([r, c]) => isDaubedAndCalled(r, c))) {
+    claimable.add('FULL_HOUSE');
+    allCoords.forEach(([r, c]) => winningCellKeys.add(`${r}-${c}`));
+  }
 
   return {
     claimablePatterns: Array.from(claimable),
     boardCompletedPatterns: Array.from(boardCompleted),
     winningCellKeys,
+    completedLines,
   };
 }
 
@@ -424,6 +459,7 @@ export function evaluateHousiePatterns(
     claimablePatterns: Array.from(claimable),
     boardCompletedPatterns: Array.from(boardCompleted),
     winningCellKeys,
+    completedLines: [],
   };
 }
 

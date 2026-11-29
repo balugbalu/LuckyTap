@@ -370,7 +370,10 @@ export function LobbyBento({
                   <p className="font-semibold text-slate-200">
                     Winning Patterns (Bingo 25):
                   </p>
-                  <p>Single Line (Row / Col / Diagonal) · Four Corners · Full House</p>
+                  <p>
+                    Horizontal Line · Vertical Line · Diagonal Line · 5 Straight
+                    Lines (BINGO) · Four Corners · Full House
+                  </p>
                 </>
               ) : (
                 <>
