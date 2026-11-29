@@ -78,9 +78,9 @@ export function HousieTicket({
                   whileTap={previewMode ? undefined : { scale: 0.9 }}
                   animate={isDaubed ? { scale: [1, 1.09, 1] } : { scale: 1 }}
                   transition={{
-                    type: 'spring',
-                    stiffness: 520,
-                    damping: 26,
+                    type: 'tween',
+                    duration: 0.22,
+                    ease: [0.16, 1, 0.3, 1],
                   }}
                   aria-label={`Number ${cell}${isDaubed ? ', daubed' : ''}${
                     isCalled ? ', called' : ''

@@ -79,7 +79,7 @@ export const MODE_CONFIGS: Record<GameMode, ModeConfig> = {
     label: 'Housie / Tambola · 99 Numbers',
     shortLabel: 'Housie 99',
     maxNumber: 99,
-    minPlayers: 4,
+    minPlayers: 2,
     maxPlayers: 100,
     turnRuleDescription: 'Host triggers blind cryptographic draws from 1–99.',
     ticketDescription: '3×9 classic grid with 15 numbers sorted by column.',

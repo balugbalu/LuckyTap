@@ -154,7 +154,7 @@ export function EntryScreen({
               </div>
               <div>
                 <h2 className="font-display text-sm font-bold text-white">
-                  Housie / Tambola 99 · Blind Host Draw (4–100 Players)
+                  Housie / Tambola 99 · Blind Host Draw (2–100 Players)
                 </h2>
                 <p className="mt-1 text-sm text-slate-400">
                   Classic 3×9 tickets with 15 numbers. Host triggers blind

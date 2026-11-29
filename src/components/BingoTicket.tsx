@@ -46,9 +46,9 @@ export function BingoTicket({
                     : { scale: 1 }
                 }
                 transition={{
-                  type: 'spring',
-                  stiffness: 520,
-                  damping: 26,
+                  type: 'tween',
+                  duration: 0.22,
+                  ease: [0.16, 1, 0.3, 1],
                 }}
                 aria-label={`Number ${num}${isDaubed ? ', daubed' : ''}${
                   isCalled ? ', called' : canPickUncalled ? ', tap to call' : ''
