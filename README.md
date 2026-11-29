@@ -1,4 +1,4 @@
-# VelvetCall — Serverless P2P Bingo & Housie
+# LuckyTap — Serverless P2P Bingo & Housie
 
 <p align="center">
   <strong>A 100% free, zero-backend, peer-to-peer multiplayer Bingo (1–25) and Housie / Tambola (1–99) web app built with React, Vite, Tailwind CSS, and PeerJS (WebRTC).</strong>
@@ -21,9 +21,9 @@
 
 ---
 
-## Why VelvetCall?
+## Why LuckyTap?
 
-Most online Bingo and Tambola apps require paid servers, user accounts, or third-party databases. **VelvetCall** runs **100% in the browser** and can be hosted for free on **GitHub Pages**:
+Most online Bingo and Tambola apps require paid servers, user accounts, or third-party databases. **LuckyTap** runs **100% in the browser** and can be hosted for free on **GitHub Pages**:
 
 - **Zero Backend & Zero Database:** The Room Creator's browser acts as the authoritative WebRTC host over PeerJS DataChannels.
 - **Zero API Keys:** No `.env` secrets or external REST APIs needed at runtime.
@@ -138,7 +138,7 @@ npm run build
    ```bash
    git init
    git add .
-   git commit -m "Initial commit: VelvetCall P2P Bingo & Housie"
+   git commit -m "Initial commit: LuckyTap P2P Bingo & Housie"
    git branch -M main
    git remote add origin https://github.com/balugbalu/WebRTC.git
    git push -u origin main
