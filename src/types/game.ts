@@ -1,0 +1,127 @@
+export type GameMode = 'BINGO_25' | 'HOUSIE_99';
+export type RoomPrivacy = 'PUBLIC' | 'PRIVATE';
+export type RoomPhase = 'LOBBY' | 'PLAYING' | 'FINISHED';
+
+export type BingoPatternId = 'SINGLE_LINE' | 'FOUR_CORNERS' | 'FULL_HOUSE';
+export type HousiePatternId =
+  | 'EARLY_FIVE'
+  | 'TOP_LINE'
+  | 'MIDDLE_LINE'
+  | 'BOTTOM_LINE'
+  | 'FULL_HOUSE';
+
+export type PatternId = BingoPatternId | HousiePatternId;
+
+export type BingoTicket = number[][]; // 5x5
+export type HousieTicket = (number | null)[][]; // 3x9
+export type GameTicket = BingoTicket | HousieTicket;
+
+export interface PlayerInfo {
+  id: string;
+  name: string;
+  isHost: boolean;
+  joinedAt: number;
+  connected: boolean;
+  daubCount: number;
+}
+
+export interface WinnerRecord {
+  id: string;
+  playerId: string;
+  playerName: string;
+  pattern: PatternId;
+  patternLabel: string;
+  claimedAt: number;
+  callCountAtWin: number;
+}
+
+export interface PublicRoomState {
+  roomId: string;
+  roomName: string;
+  mode: GameMode;
+  privacy: RoomPrivacy;
+  phase: RoomPhase;
+  hostId: string;
+  players: PlayerInfo[];
+  calledNumbers: number[];
+  currentNumber: number | null;
+  activeTurnPlayerId: string | null;
+  turnIndex: number;
+  winners: WinnerRecord[];
+  roundNumber: number;
+  autoDrawIntervalSec: number; // 0 = off, used in HOUSIE_99
+}
+
+export interface ModeConfig {
+  id: GameMode;
+  label: string;
+  shortLabel: string;
+  maxNumber: number;
+  minPlayers: number;
+  maxPlayers: number;
+  turnRuleDescription: string;
+  ticketDescription: string;
+}
+
+export const MODE_CONFIGS: Record<GameMode, ModeConfig> = {
+  BINGO_25: {
+    id: 'BINGO_25',
+    label: 'Bingo · 25 Numbers',
+    shortLabel: 'Bingo 25',
+    maxNumber: 25,
+    minPlayers: 2,
+    maxPlayers: 4,
+    turnRuleDescription: 'Players take turns picking an uncalled number (1–25).',
+    ticketDescription: '5×5 grid with unique random numbers from 1 to 25.',
+  },
+  HOUSIE_99: {
+    id: 'HOUSIE_99',
+    label: 'Housie / Tambola · 99 Numbers',
+    shortLabel: 'Housie 99',
+    maxNumber: 99,
+    minPlayers: 4,
+    maxPlayers: 100,
+    turnRuleDescription: 'Host triggers blind cryptographic draws from 1–99.',
+    ticketDescription: '3×9 classic grid with 15 numbers sorted by column.',
+  },
+};
+
+export const PATTERN_LABELS: Record<PatternId, string> = {
+  SINGLE_LINE: 'Single Line',
+  FOUR_CORNERS: 'Four Corners',
+  EARLY_FIVE: 'Early Five',
+  TOP_LINE: 'Top Line',
+  MIDDLE_LINE: 'Middle Line',
+  BOTTOM_LINE: 'Bottom Line',
+  FULL_HOUSE: 'Full House',
+};
+
+// PeerJS Wire Protocol
+export type ClientMessage =
+  | { type: 'JOIN_REQUEST'; name: string; accessKey?: string; clientToken: string }
+  | { type: 'SHUFFLE_TICKET'; ticket: GameTicket }
+  | { type: 'PICK_NUMBER'; number: number }
+  | { type: 'UPDATE_DAUB_COUNT'; daubCount: number }
+  | { type: 'CLAIM_WIN'; pattern: PatternId; daubedNumbers: number[] };
+
+export type HostMessage =
+  | {
+      type: 'JOIN_ACCEPTED';
+      playerId: string;
+      state: PublicRoomState;
+      ticket: GameTicket;
+    }
+  | { type: 'AUTH_REQUIRED'; roomName: string; mode: GameMode }
+  | { type: 'JOIN_REJECTED'; reason: string }
+  | { type: 'STATE_SYNC'; state: PublicRoomState }
+  | { type: 'TICKET_UPDATED'; ticket: GameTicket }
+  | { type: 'NEW_ROUND_TICKET'; ticket: GameTicket }
+  | { type: 'WIN_REJECTED'; reason: string }
+  | { type: 'TOAST'; message: string; variant?: 'info' | 'success' | 'error' };
+
+export type ConnectionPhase =
+  | 'IDLE'
+  | 'CREATING_ROOM'
+  | 'CONNECTING'
+  | 'NEEDS_ACCESS_KEY'
+  | 'IN_ROOM';
