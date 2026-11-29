@@ -10,13 +10,10 @@ import {
   Loader2,
   Lock,
   Minus,
-  Palette,
-  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
   Shuffle,
-  Sparkles,
   Ticket,
   Trophy,
   Users,
@@ -33,21 +30,17 @@ import {
   MODE_CONFIGS,
   RoomPrivacy,
 } from '../types/game';
-import { AppThemeId, CustomThemeConfig, THEME_OPTIONS } from '../types/theme';
 import { generateTicketForMode } from '../utils/tickets';
 import { QrScannerModal } from './QrScannerModal';
 import { BingoTicket } from './BingoTicket';
 import { HousieTicket } from './HousieTicket';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface EntryScreenProps {
   initialRoomCode: string;
   connectionPhase: ConnectionPhase;
   pendingAuthInfo: { roomId: string; roomName: string; mode: GameMode } | null;
   errorMessage: string | null;
-  theme: AppThemeId;
-  customTheme: CustomThemeConfig | null;
-  onChangeTheme: (theme: AppThemeId) => void;
-  onOpenCustomTheme: () => void;
   onClearError: () => void;
   onCreateRoom: (params: {
     displayName: string;
@@ -87,10 +80,6 @@ export function EntryScreen({
   connectionPhase,
   pendingAuthInfo,
   errorMessage,
-  theme,
-  customTheme,
-  onChangeTheme,
-  onOpenCustomTheme,
   onClearError,
   onCreateRoom,
   onJoinRoom,
@@ -216,122 +205,7 @@ export function EntryScreen({
 
   return (
     <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-10 space-y-6">
-      {/* Visible Home Screen Theme Bar (Personal Player-Level) */}
-      <section className="glass-surface rounded-2xl p-3.5 sm:px-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-          <div className="flex items-center gap-2 text-xs font-bold theme-text">
-            <Palette className="h-4 w-4 theme-accent-text shrink-0" />
-            <span>Your Theme</span>
-            <span className="font-normal theme-text-muted">
-              (Only for your screen)
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenCustomTheme}
-            className="theme-accent-box inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-opacity hover:opacity-90"
-          >
-            {customTheme ? (
-              <>
-                <Pencil className="h-3.5 w-3.5" />
-                <span>Edit My Theme</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Create Own Theme</span>
-              </>
-            )}
-          </button>
-        </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-          {THEME_OPTIONS.map((opt) => {
-            const active = opt.id === theme;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onChangeTheme(opt.id)}
-                className={`flex min-h-[46px] items-center gap-2 rounded-xl border p-1.5 text-left text-xs font-bold transition-all ${
-                  active
-                    ? 'theme-accent-box ring-2 ring-emerald-400/40'
-                    : 'theme-panel hover:opacity-90'
-                }`}
-              >
-                {opt.imageUrl ? (
-                  <img
-                    src={opt.imageUrl}
-                    alt={opt.label}
-                    referrerPolicy="no-referrer"
-                    className="h-8 w-10 rounded-lg object-cover border border-black/20 shrink-0"
-                  />
-                ) : (
-                  <span
-                    className="flex h-8 w-10 items-center justify-center -space-x-1 rounded-lg border border-white/15 shrink-0"
-                    style={{ backgroundColor: opt.swatch[0] }}
-                  >
-                    {opt.swatch.slice(1).map((hex, i) => (
-                      <span
-                        key={i}
-                        className="h-2.5 w-2.5 rounded-full border border-black/25"
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
-                  </span>
-                )}
-                <span className="truncate">{opt.shortLabel}</span>
-              </button>
-            );
-          })}
-
-          {/* 8th slot: Personal Custom Theme */}
-          <button
-            type="button"
-            onClick={() => {
-              if (!customTheme || theme === 'custom') {
-                onOpenCustomTheme();
-              } else {
-                onChangeTheme('custom');
-              }
-            }}
-            className={`flex min-h-[46px] items-center gap-2 rounded-xl border p-1.5 text-left text-xs font-bold transition-all ${
-              theme === 'custom'
-                ? 'theme-accent-box ring-2 ring-emerald-400/40'
-                : 'theme-panel hover:opacity-90'
-            }`}
-          >
-            {customTheme?.imageDataUrl ? (
-              <img
-                src={customTheme.imageDataUrl}
-                alt={customTheme.name}
-                referrerPolicy="no-referrer"
-                className="h-8 w-10 rounded-lg object-cover border border-black/20 shrink-0"
-              />
-            ) : customTheme ? (
-              <span
-                className="flex h-8 w-10 items-center justify-center -space-x-1 rounded-lg border border-white/15 shrink-0"
-                style={{ backgroundColor: customTheme.backgroundColor }}
-              >
-                <span
-                  className="h-2.5 w-2.5 rounded-full border border-black/25"
-                  style={{ backgroundColor: customTheme.accentColor }}
-                />
-                <span
-                  className="h-2.5 w-2.5 rounded-full border border-black/25"
-                  style={{ backgroundColor: customTheme.secondaryColor }}
-                />
-              </span>
-            ) : (
-              <span className="theme-accent-box flex h-8 w-10 items-center justify-center rounded-lg shrink-0">
-                <Plus className="h-4 w-4" />
-              </span>
-            )}
-            <span className="truncate">
-              {customTheme ? customTheme.name : 'Create Own'}
-            </span>
-          </button>
-        </div>
-      </section>
+      <PWAInstallButton variant="banner" />
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
         {/* Left Editorial Hero & Rules Summary (Frosted Glass Card for high readability) */}

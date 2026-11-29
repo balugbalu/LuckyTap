@@ -17,6 +17,8 @@ import {
   DEFAULT_CUSTOM_THEME,
   THEME_OPTIONS,
 } from '../types/theme';
+import { soundEngine } from '../utils/sound';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   roomState: PublicRoomState | null;
@@ -167,8 +169,10 @@ export function Header({
           )}
         </div>
 
-        {/* Zone 3: Theme Selector, Sound, Leave */}
+        {/* Zone 3: Install App (Mobile), Theme Selector, Sound, Leave */}
         <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton isColoredDarkHeader={isColoredDarkHeader} />
+
           {/* Theme Picker — always clearly labeled with Palette icon + color dots */}
           <div className="relative" ref={menuRef}>
             <button
@@ -231,6 +235,8 @@ export function Header({
                         role="menuitemradio"
                         aria-checked={active}
                         onClick={() => {
+                          soundEngine.setTheme(opt.id, opt.isLight);
+                          soundEngine.playThemeSwitch();
                           onChangeTheme(opt.id);
                           setThemeMenuOpen(false);
                         }}
@@ -275,6 +281,8 @@ export function Header({
                       role="menuitemradio"
                       aria-checked={theme === 'custom'}
                       onClick={() => {
+                        soundEngine.setTheme('custom', customTheme.isLight);
+                        soundEngine.playThemeSwitch();
                         onChangeTheme('custom');
                         setThemeMenuOpen(false);
                       }}

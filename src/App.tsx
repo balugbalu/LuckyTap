@@ -21,6 +21,7 @@ import { GameArena } from './components/GameArena';
 import { SoloTicketArena } from './components/SoloTicketArena';
 import { WinnerModal } from './components/WinnerModal';
 import { CustomThemeModal } from './components/CustomThemeModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -34,16 +35,17 @@ export default function App() {
     ticket: GameTicket;
   } | null>(null);
 
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {}
-  }, [theme]);
-
   const activeThemeOption =
     THEME_OPTIONS.find((t) => t.id === theme) ?? THEME_OPTIONS[0];
   const resolvedCustomTheme = customTheme ?? DEFAULT_CUSTOM_THEME;
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    soundEngine.setTheme(theme, resolvedCustomTheme.isLight);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {}
+  }, [theme, resolvedCustomTheme.isLight]);
   const customCssVars = useMemo(
     () =>
       theme === 'custom'
@@ -225,10 +227,6 @@ export default function App() {
             connectionPhase={connectionPhase}
             pendingAuthInfo={pendingAuthInfo}
             errorMessage={errorMessage}
-            theme={theme}
-            customTheme={customTheme}
-            onChangeTheme={setTheme}
-            onOpenCustomTheme={() => setCustomThemeModalOpen(true)}
             onClearError={() => setErrorMessage(null)}
             onCreateRoom={createRoom}
             onJoinRoom={joinRoom}
@@ -247,10 +245,14 @@ export default function App() {
           if (!ok) return false;
           setCustomTheme(cfg);
           setTheme('custom');
+          soundEngine.setTheme('custom', cfg.isLight);
+          soundEngine.playThemeSwitch();
           setCustomThemeModalOpen(false);
           return true;
         }}
       />
+
+      <OfflineIndicator />
 
       {/* Winner Celebration Modal */}
       {inOnlineRoom && roomState && (
