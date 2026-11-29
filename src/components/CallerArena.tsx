@@ -160,36 +160,103 @@ export function CallerArena({
         )}
       </div>
 
-      {/* Mode 1: Bingo 25 Turn Banner (picks happen directly on the 5x5 ticket below) */}
+      {/* Mode 1: Bingo 25 Turn Spotlight & Round-Robin Order */}
       {roomState.mode === 'BINGO_25' && (
-        <div className="mt-5 border-t border-white/[0.08] pt-4">
+        <div className="mt-5 border-t border-white/[0.08] pt-4 space-y-3">
           <div
-            className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 ${
               roomState.phase === 'FINISHED'
-                ? 'border-amber-400/30 bg-amber-500/10'
+                ? 'border-amber-400/35 bg-amber-500/10'
                 : isMyTurn
-                ? 'border-emerald-400/50 bg-emerald-500/15'
-                : 'border-white/[0.08] bg-slate-950/55'
+                ? 'border-emerald-400/60 bg-emerald-500/18 shadow-[0_0_24px_-6px_rgba(16,185,129,0.45)]'
+                : 'border-amber-400/40 bg-amber-500/10'
             }`}
           >
-            <div className="flex items-center gap-2.5">
-              {isMyTurn ? (
-                <Hand className="h-5 w-5 text-emerald-400 shrink-0" />
-              ) : (
-                <Users className="h-5 w-5 text-slate-400 shrink-0" />
-              )}
-              <span className="font-display text-sm font-bold text-white sm:text-base">
-                {roomState.phase === 'FINISHED'
-                  ? 'Round Complete'
-                  : isMyTurn
-                  ? 'Your Turn — Tap any uncalled number on your ticket'
-                  : `${activePlayer?.name || 'Player'}'s Turn to Pick`}
-              </span>
+            <div className="flex items-center gap-3">
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                  roomState.phase === 'FINISHED'
+                    ? 'bg-amber-400/20 text-amber-300'
+                    : isMyTurn
+                    ? 'bg-emerald-400 text-slate-950'
+                    : 'bg-amber-400/20 text-amber-300'
+                }`}
+              >
+                {isMyTurn ? (
+                  <Hand className="h-5 w-5" />
+                ) : (
+                  <Users className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <div className="font-display text-sm font-extrabold text-white sm:text-base">
+                  {roomState.phase === 'FINISHED'
+                    ? 'Round Complete'
+                    : isMyTurn
+                    ? 'Your Turn to Pick'
+                    : `${activePlayer?.name || 'Player'}'s Turn to Pick`}
+                </div>
+                <div className="text-xs text-slate-300">
+                  {roomState.phase === 'FINISHED'
+                    ? 'All numbers locked'
+                    : isMyTurn
+                    ? 'Tap any uncalled number on your 5×5 ticket below'
+                    : `Waiting for ${activePlayer?.name || 'active player'} to choose a number`}
+                </div>
+              </div>
             </div>
-            <span className="text-xs font-mono text-slate-300 tabular-nums">
-              {remainingCount} left to call
+            <span className="text-xs font-mono font-semibold text-slate-200 tabular-nums">
+              {remainingCount} left
             </span>
           </div>
+
+          {/* Round-Robin Turn Order Strip */}
+          {roomState.phase === 'PLAYING' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-slate-400 font-medium mr-1">Turn order:</span>
+              {roomState.players
+                .filter((p) => p.connected)
+                .map((p, idx, arr) => {
+                  const isCurrent = p.id === roomState.activeTurnPlayerId;
+                  const activeIdx = arr.findIndex(
+                    (pl) => pl.id === roomState.activeTurnPlayerId
+                  );
+                  const isNext =
+                    arr.length > 1 &&
+                    activeIdx >= 0 &&
+                    idx === (activeIdx + 1) % arr.length;
+                  const isSelf = p.id === myPlayerId;
+
+                  return (
+                    <div
+                      key={p.id}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 font-medium ${
+                        isCurrent
+                          ? isSelf
+                            ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 font-bold'
+                            : 'border-amber-400/70 bg-amber-500/20 text-amber-200 font-bold'
+                          : 'border-white/[0.08] bg-slate-950/50 text-slate-400'
+                      }`}
+                    >
+                      <span className="font-mono text-[11px] tabular-nums opacity-70">
+                        {idx + 1}.
+                      </span>
+                      <span>{isSelf ? `${p.name} (You)` : p.name}</span>
+                      {isCurrent && (
+                        <span className="text-[11px] font-semibold">
+                          · Picking
+                        </span>
+                      )}
+                      {!isCurrent && isNext && (
+                        <span className="text-[11px] text-slate-500">
+                          · Next
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
         </div>
       )}
 

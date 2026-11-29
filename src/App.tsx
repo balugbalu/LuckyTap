@@ -70,6 +70,7 @@ export default function App() {
       <div className="relative z-10 flex min-h-screen flex-col">
         <Header
           roomState={roomState}
+          myPlayerId={myPlayerId}
           soundEnabled={soundEnabled}
           onToggleSound={handleToggleSound}
           onLeaveRoom={leaveRoom}

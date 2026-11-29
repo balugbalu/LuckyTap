@@ -141,6 +141,11 @@ export function GameArena({
     roomState.phase === 'PLAYING' &&
     roomState.activeTurnPlayerId === myPlayerId;
 
+  const activeBingoPlayer =
+    roomState.mode === 'BINGO_25' && roomState.phase === 'PLAYING'
+      ? roomState.players.find((p) => p.id === roomState.activeTurnPlayerId)
+      : null;
+
   const handleBingoCellTap = (num: number) => {
     if (!calledSet.has(num) && isMyBingoTurn) {
       onPickBingoNumber(num);
@@ -164,7 +169,34 @@ export function GameArena({
           />
 
           {/* Player's Interactive Ticket Card */}
-          <section className="glass-surface rounded-3xl p-5 sm:p-6">
+          <section
+            className={`rounded-3xl p-5 sm:p-6 transition-all duration-200 ${
+              activeBingoPlayer
+                ? isMyBingoTurn
+                  ? 'active-focus-window'
+                  : 'waiting-focus-window'
+                : 'glass-surface'
+            }`}
+          >
+            {activeBingoPlayer && (
+              <div
+                className={`mb-4 flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs font-semibold ${
+                  isMyBingoTurn
+                    ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                    : 'border-amber-400/30 bg-amber-500/10 text-amber-200'
+                }`}
+              >
+                <span>
+                  {isMyBingoTurn
+                    ? 'Active Focus · Your Turn to Pick'
+                    : `Standby · ${activeBingoPlayer.name} has the active turn`}
+                </span>
+                <span className="font-mono text-[11px] opacity-80">
+                  {isMyBingoTurn ? 'TAP A TILE' : 'WAIT'}
+                </span>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold text-white">
@@ -176,9 +208,19 @@ export function GameArena({
                     {daubedNumbers.length}/{totalTicketNumbers}
                   </span>{' '}
                   ·{' '}
-                  {isMyBingoTurn
-                    ? 'Your turn: tap an uncalled number to call & stamp'
-                    : 'Tap called numbers to stamp'}
+                  {activeBingoPlayer ? (
+                    isMyBingoTurn ? (
+                      <span className="font-semibold text-emerald-300">
+                        Your turn — tap any uncalled number to call &amp; stamp
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-amber-300">
+                        Waiting for {activeBingoPlayer.name} to pick
+                      </span>
+                    )
+                  ) : (
+                    'Tap called numbers to stamp'
+                  )}
                 </p>
               </div>
 
@@ -354,19 +396,27 @@ export function GameArena({
                   roomState.phase === 'PLAYING' &&
                   roomState.activeTurnPlayerId === p.id;
 
+                const isSelfTurn = isTurn && p.id === myPlayerId;
+
                 return (
                   <li
                     key={p.id}
-                    className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 ${
+                    className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 transition-all ${
                       isTurn
-                        ? 'border-emerald-400/50 bg-emerald-500/12'
-                        : 'border-white/[0.06] bg-slate-950/45'
+                        ? isSelfTurn
+                          ? 'border-emerald-400/75 bg-emerald-500/20 shadow-[0_0_20px_-6px_rgba(16,185,129,0.5)]'
+                          : 'border-amber-400/75 bg-amber-500/15 shadow-[0_0_20px_-6px_rgba(245,158,11,0.45)]'
+                        : 'border-white/[0.06] bg-slate-950/45 opacity-80'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
-                          p.isHost
+                          isTurn
+                            ? isSelfTurn
+                              ? 'bg-emerald-400 text-slate-950'
+                              : 'bg-amber-400 text-slate-950'
+                            : p.isHost
                             ? 'bg-amber-400/20 text-amber-300'
                             : 'bg-white/[0.08] text-slate-200'
                         }`}
@@ -380,9 +430,17 @@ export function GameArena({
                             <Crown className="h-3.5 w-3.5 text-amber-400 shrink-0" />
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400">
+                        <div
+                          className={`text-[11px] font-medium ${
+                            isTurn
+                              ? isSelfTurn
+                                ? 'text-emerald-300'
+                                : 'text-amber-300'
+                              : 'text-slate-400'
+                          }`}
+                        >
                           {isTurn
-                            ? 'Picking now'
+                            ? 'Active Focus · Picking'
                             : p.connected
                             ? 'Active'
                             : 'Offline'}

@@ -3,6 +3,7 @@ import { PublicRoomState, MODE_CONFIGS } from '../types/game';
 
 interface HeaderProps {
   roomState: PublicRoomState | null;
+  myPlayerId: string | null;
   soundEnabled: boolean;
   onToggleSound: () => void;
   onLeaveRoom: () => void;
@@ -10,22 +11,53 @@ interface HeaderProps {
 
 export function Header({
   roomState,
+  myPlayerId,
   soundEnabled,
   onToggleSound,
   onLeaveRoom,
 }: HeaderProps) {
+  const activeTurnPlayer =
+    roomState?.mode === 'BINGO_25' && roomState.phase === 'PLAYING'
+      ? roomState.players.find((p) => p.id === roomState.activeTurnPlayerId)
+      : null;
+  const isMyTurn = Boolean(
+    activeTurnPlayer && myPlayerId && activeTurnPlayer.id === myPlayerId
+  );
+
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0F19]/80 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 sm:gap-8 px-4 py-3 sm:px-6">
         {/* Zone 1: Single text element wordmark */}
         <span className="font-display text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0">
           VelvetCall
         </span>
 
         {/* Zone 2: Unboxed contextual metadata */}
-        <div className="hidden md:flex items-center gap-2.5 text-xs font-medium text-slate-400 truncate">
-          {roomState ? (
+        <div className="flex items-center justify-center gap-2.5 text-xs font-medium text-slate-400 truncate min-w-0">
+          {activeTurnPlayer ? (
             <>
+              <span
+                className={`font-semibold truncate ${
+                  isMyTurn ? 'text-emerald-300' : 'text-amber-300'
+                }`}
+              >
+                {isMyTurn ? 'Turn: You' : `Turn: ${activeTurnPlayer.name}`}
+              </span>
+              <span className="hidden md:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="hidden md:inline font-mono text-slate-300 tabular-nums">
+                {roomState?.roomId}
+              </span>
+              <span className="hidden md:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="hidden md:inline tabular-nums">
+                Round {roomState?.roundNumber}
+              </span>
+            </>
+          ) : roomState ? (
+            <div className="hidden md:flex items-center gap-2.5 truncate">
               <span className="text-slate-200 truncate max-w-[200px]">
                 {roomState.roomName}
               </span>
@@ -37,15 +69,15 @@ export function Header({
               <span>{MODE_CONFIGS[roomState.mode].shortLabel}</span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums">Round {roomState.roundNumber}</span>
-            </>
+            </div>
           ) : (
-            <>
+            <div className="hidden md:flex items-center gap-2.5">
               <span>Peer-to-Peer WebRTC</span>
               <span aria-hidden="true">·</span>
               <span>Bingo 25 &amp; Housie 99</span>
               <span aria-hidden="true">·</span>
               <span>Zero Servers</span>
-            </>
+            </div>
           )}
         </div>
 
