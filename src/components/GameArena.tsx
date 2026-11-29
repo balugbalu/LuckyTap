@@ -1,11 +1,13 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   CheckCircle2,
   Crown,
   RotateCcw,
   Sparkles,
   Trophy,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -78,6 +80,10 @@ export function GameArena({
   onPlayAgain,
   onFinishRound,
 }: GameArenaProps) {
+  const [pendingHostAction, setPendingHostAction] = useState<
+    'NEW_ROUND' | 'END_ROUND' | null
+  >(null);
+
   const calledSet = useMemo(
     () => new Set(roomState.calledNumbers),
     [roomState.calledNumbers]
@@ -539,7 +545,7 @@ export function GameArena({
                 {roomState.phase === 'PLAYING' && roomState.winners.length > 0 && (
                   <button
                     type="button"
-                    onClick={onFinishRound}
+                    onClick={() => setPendingHostAction('END_ROUND')}
                     className="theme-panel flex-1 min-h-[44px] rounded-xl px-3 text-xs font-bold hover:opacity-85"
                   >
                     End Round
@@ -547,7 +553,13 @@ export function GameArena({
                 )}
                 <button
                   type="button"
-                  onClick={onPlayAgain}
+                  onClick={() => {
+                    if (roomState.phase === 'PLAYING') {
+                      setPendingHostAction('NEW_ROUND');
+                    } else {
+                      onPlayAgain();
+                    }
+                  }}
                   className="theme-accent-box flex flex-1 min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold hover:opacity-85"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -558,6 +570,73 @@ export function GameArena({
           </section>
         </aside>
       </div>
+
+      {/* Host Round Reset Confirmation Modal */}
+      {pendingHostAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm round action"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
+          style={{ backgroundColor: 'var(--modal-backdrop)' }}
+        >
+          <div
+            className="glass-surface relative w-full max-w-sm rounded-3xl p-6 text-center"
+            style={{ backgroundColor: 'var(--surface-solid)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setPendingHostAction(null)}
+              aria-label="Cancel"
+              className="theme-panel absolute right-4 top-4 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl hover:opacity-80"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="theme-secondary-box mx-auto flex h-12 w-12 items-center justify-center rounded-2xl">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+
+            <h2 className="mt-4 font-display text-lg font-extrabold theme-text">
+              {pendingHostAction === 'NEW_ROUND'
+                ? 'Start a New Game Round?'
+                : 'End Current Round?'}
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed theme-text-soft">
+              {pendingHostAction === 'NEW_ROUND'
+                ? 'This game is still in progress. Starting a new round will deal fresh tickets and reset all players back to the lobby.'
+                : 'Ending the round now will stop number draws and show the final winners for this round.'}
+            </p>
+
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingHostAction(null)}
+                className="theme-panel flex-1 min-h-[46px] rounded-2xl px-4 text-xs font-bold hover:opacity-85"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingHostAction;
+                  setPendingHostAction(null);
+                  if (action === 'NEW_ROUND') {
+                    onPlayAgain();
+                  } else {
+                    onFinishRound();
+                  }
+                }}
+                className="theme-cta flex-1 min-h-[46px] rounded-2xl px-4 text-xs font-bold hover:brightness-105"
+              >
+                {pendingHostAction === 'NEW_ROUND'
+                  ? 'Yes, New Round'
+                  : 'Yes, End Round'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Sticky Thumb-Zone Action Bar */}
       <div className="theme-sticky-bar fixed bottom-0 left-0 right-0 z-30 border-t px-4 py-2.5 backdrop-blur-xl lg:hidden">

@@ -1,7 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, LogOut, Palette, Volume2, VolumeX } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  LogOut,
+  Palette,
+  Pencil,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { MODE_CONFIGS, PublicRoomState } from '../types/game';
-import { AppThemeId, THEME_OPTIONS } from '../types/theme';
+import {
+  AppThemeId,
+  CustomThemeConfig,
+  DEFAULT_CUSTOM_THEME,
+  THEME_OPTIONS,
+} from '../types/theme';
 
 interface HeaderProps {
   roomState: PublicRoomState | null;
@@ -9,7 +24,9 @@ interface HeaderProps {
   soloModeLabel?: string | null;
   soundEnabled: boolean;
   theme: AppThemeId;
+  customTheme: CustomThemeConfig | null;
   onChangeTheme: (theme: AppThemeId) => void;
+  onOpenCustomTheme: () => void;
   onToggleSound: () => void;
   onLeaveRoom: () => void;
   onExitSolo?: () => void;
@@ -21,12 +38,17 @@ export function Header({
   soloModeLabel = null,
   soundEnabled,
   theme,
+  customTheme,
   onChangeTheme,
+  onOpenCustomTheme,
   onToggleSound,
   onLeaveRoom,
   onExitSolo,
 }: HeaderProps) {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [pendingLeaveConfirm, setPendingLeaveConfirm] = useState<
+    'ONLINE' | 'SOLO' | null
+  >(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -48,8 +70,19 @@ export function Header({
     activeTurnPlayer && myPlayerId && activeTurnPlayer.id === myPlayerId
   );
 
-  const currentThemeOption =
+  const currentBuiltInOption =
     THEME_OPTIONS.find((t) => t.id === theme) ?? THEME_OPTIONS[0];
+  const activeCustom = customTheme ?? DEFAULT_CUSTOM_THEME;
+  const currentThemeImageUrl =
+    theme === 'custom'
+      ? activeCustom.imageDataUrl
+      : currentBuiltInOption.imageUrl;
+  const currentThemeSwatch: [string, string] =
+    theme === 'custom'
+      ? [activeCustom.backgroundColor, activeCustom.accentColor]
+      : [currentBuiltInOption.swatch[0], currentBuiltInOption.swatch[1]];
+  const currentThemeShortLabel =
+    theme === 'custom' ? activeCustom.name : currentBuiltInOption.shortLabel;
 
   const isColoredDarkHeader = theme === 'mario' || theme === 'airlines';
 
@@ -150,16 +183,16 @@ export function Header({
               }`}
             >
               <Palette className="h-4 w-4 shrink-0" />
-              {currentThemeOption.imageUrl ? (
+              {currentThemeImageUrl ? (
                 <img
-                  src={currentThemeOption.imageUrl}
+                  src={currentThemeImageUrl}
                   alt=""
                   referrerPolicy="no-referrer"
                   className="h-5 w-5 rounded-md object-cover border border-white/30 shrink-0"
                 />
               ) : (
                 <span className="flex items-center -space-x-1 shrink-0">
-                  {currentThemeOption.swatch.slice(0, 2).map((hex, i) => (
+                  {currentThemeSwatch.map((hex, i) => (
                     <span
                       key={i}
                       className="h-3 w-3 rounded-full border border-black/30"
@@ -168,7 +201,9 @@ export function Header({
                   ))}
                 </span>
               )}
-              <span>{currentThemeOption.shortLabel}</span>
+              <span className="max-w-[110px] truncate">
+                {currentThemeShortLabel}
+              </span>
             </button>
 
             {themeMenuOpen && (
@@ -233,6 +268,78 @@ export function Header({
                       </button>
                     );
                   })}
+
+                  {customTheme && (
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={theme === 'custom'}
+                      onClick={() => {
+                        onChangeTheme('custom');
+                        setThemeMenuOpen(false);
+                      }}
+                      className={`flex w-full min-h-[44px] items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold transition-colors ${
+                        theme === 'custom'
+                          ? 'theme-accent-box'
+                          : 'theme-text hover:opacity-85'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {customTheme.imageDataUrl ? (
+                          <img
+                            src={customTheme.imageDataUrl}
+                            alt={customTheme.name}
+                            referrerPolicy="no-referrer"
+                            className="h-7 w-10 rounded-lg object-cover border border-black/20 shrink-0"
+                          />
+                        ) : (
+                          <span
+                            className="flex h-7 w-10 items-center justify-center -space-x-1 rounded-lg border border-white/15 shrink-0"
+                            style={{ backgroundColor: customTheme.backgroundColor }}
+                          >
+                            <span
+                              className="h-3 w-3 rounded-full border border-black/25"
+                              style={{ backgroundColor: customTheme.accentColor }}
+                            />
+                            <span
+                              className="h-3 w-3 rounded-full border border-black/25"
+                              style={{ backgroundColor: customTheme.secondaryColor }}
+                            />
+                          </span>
+                        )}
+                        <span className="truncate">{customTheme.name}</span>
+                      </div>
+                      {theme === 'custom' && (
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                <div
+                  className="mt-2 border-t pt-2"
+                  style={{ borderColor: 'var(--surface-border)' }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setThemeMenuOpen(false);
+                      onOpenCustomTheme();
+                    }}
+                    className="theme-accent-box flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl px-3 text-xs font-bold transition-opacity hover:opacity-90"
+                  >
+                    {customTheme ? (
+                      <>
+                        <Pencil className="h-3.5 w-3.5" />
+                        <span>Edit My Theme</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>Create Own Theme</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
             )}
@@ -261,7 +368,13 @@ export function Header({
           {roomState && (
             <button
               type="button"
-              onClick={onLeaveRoom}
+              onClick={() => {
+                if (roomState.phase === 'PLAYING') {
+                  setPendingLeaveConfirm('ONLINE');
+                } else {
+                  onLeaveRoom();
+                }
+              }}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-500 transition-colors hover:bg-rose-500/25 whitespace-nowrap shrink-0"
               style={
                 isColoredDarkHeader
@@ -277,7 +390,7 @@ export function Header({
           {!roomState && soloModeLabel && onExitSolo && (
             <button
               type="button"
-              onClick={onExitSolo}
+              onClick={() => setPendingLeaveConfirm('SOLO')}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-500 transition-colors hover:bg-rose-500/25 whitespace-nowrap shrink-0"
               style={
                 isColoredDarkHeader
@@ -291,6 +404,71 @@ export function Header({
           )}
         </div>
       </div>
+
+      {/* Confirmation Modal for Leaving Active Game */}
+      {pendingLeaveConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm leave game"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
+          style={{ backgroundColor: 'var(--modal-backdrop)' }}
+        >
+          <div
+            className="glass-surface relative w-full max-w-sm rounded-3xl p-6 text-center"
+            style={{ backgroundColor: 'var(--surface-solid)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setPendingLeaveConfirm(null)}
+              aria-label="Cancel"
+              className="theme-panel absolute right-4 top-4 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl hover:opacity-80"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="theme-secondary-box mx-auto flex h-12 w-12 items-center justify-center rounded-2xl">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+
+            <h2 className="mt-4 font-display text-lg font-extrabold theme-text">
+              {pendingLeaveConfirm === 'ONLINE'
+                ? 'Leave Current Match?'
+                : 'Exit Paper Ticket?'}
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed theme-text-soft">
+              {pendingLeaveConfirm === 'ONLINE'
+                ? 'A game is currently in progress. Leaving now will disconnect you from the table.'
+                : 'Going back to the home screen will discard your current ticket and marked numbers.'}
+            </p>
+
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingLeaveConfirm(null)}
+                className="theme-panel flex-1 min-h-[46px] rounded-2xl px-4 text-xs font-bold hover:opacity-85"
+              >
+                Stay in Game
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const kind = pendingLeaveConfirm;
+                  setPendingLeaveConfirm(null);
+                  if (kind === 'ONLINE') {
+                    onLeaveRoom();
+                  } else if (onExitSolo) {
+                    onExitSolo();
+                  }
+                }}
+                className="theme-cta flex-1 min-h-[46px] rounded-2xl px-4 text-xs font-bold hover:brightness-105"
+              >
+                Yes, Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

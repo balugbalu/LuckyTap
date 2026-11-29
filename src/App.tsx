@@ -5,7 +5,12 @@ import { soundEngine } from './utils/sound';
 import { GameMode, GameTicket, MODE_CONFIGS } from './types/game';
 import {
   AppThemeId,
+  CustomThemeConfig,
+  DEFAULT_CUSTOM_THEME,
+  getCustomThemeCssVars,
+  getSavedCustomTheme,
   getSavedTheme,
+  saveCustomTheme,
   THEME_OPTIONS,
   THEME_STORAGE_KEY,
 } from './types/theme';
@@ -15,10 +20,15 @@ import { LobbyBento } from './components/LobbyBento';
 import { GameArena } from './components/GameArena';
 import { SoloTicketArena } from './components/SoloTicketArena';
 import { WinnerModal } from './components/WinnerModal';
+import { CustomThemeModal } from './components/CustomThemeModal';
 
 export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [theme, setTheme] = useState<AppThemeId>(() => getSavedTheme());
+  const [customTheme, setCustomTheme] = useState<CustomThemeConfig | null>(() =>
+    getSavedCustomTheme()
+  );
+  const [customThemeModalOpen, setCustomThemeModalOpen] = useState(false);
   const [soloGame, setSoloGame] = useState<{
     mode: GameMode;
     ticket: GameTicket;
@@ -33,6 +43,24 @@ export default function App() {
 
   const activeThemeOption =
     THEME_OPTIONS.find((t) => t.id === theme) ?? THEME_OPTIONS[0];
+  const resolvedCustomTheme = customTheme ?? DEFAULT_CUSTOM_THEME;
+  const customCssVars = useMemo(
+    () =>
+      theme === 'custom'
+        ? getCustomThemeCssVars(resolvedCustomTheme)
+        : undefined,
+    [theme, resolvedCustomTheme]
+  );
+  const activeBgImageUrl =
+    theme === 'custom'
+      ? resolvedCustomTheme.imageDataUrl
+      : activeThemeOption.imageUrl;
+  const activeBgOverlay =
+    theme === 'custom'
+      ? resolvedCustomTheme.isLight
+        ? 'rgba(248, 250, 252, 0.36)'
+        : 'rgba(11, 15, 25, 0.45)'
+      : activeThemeOption.backdropOverlay;
 
   const initialRoomCode = useMemo(() => {
     try {
@@ -89,24 +117,40 @@ export default function App() {
     Boolean(myPlayerId) &&
     Boolean(myTicket);
 
+  const isActiveGameSession =
+    (inOnlineRoom && roomState?.phase === 'PLAYING') || Boolean(soloGame);
+
+  useEffect(() => {
+    if (!isActiveGameSession) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isActiveGameSession]);
+
   return (
-    <div className="app-shell relative min-h-screen overflow-x-hidden">
+    <div
+      className="app-shell relative min-h-screen overflow-x-hidden"
+      style={customCssVars}
+    >
       {/* Personal Player-Level Theme Background Image + Subtle Ambient Glows */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden"
       >
-        {activeThemeOption.imageUrl && (
+        {activeBgImageUrl && (
           <>
             <img
-              src={activeThemeOption.imageUrl}
+              src={activeBgImageUrl}
               alt=""
               referrerPolicy="no-referrer"
               className="h-full w-full object-cover"
             />
             <div
               className="absolute inset-0"
-              style={{ backgroundColor: activeThemeOption.backdropOverlay }}
+              style={{ backgroundColor: activeBgOverlay }}
             />
           </>
         )}
@@ -131,7 +175,9 @@ export default function App() {
           }
           soundEnabled={soundEnabled}
           theme={theme}
+          customTheme={customTheme}
           onChangeTheme={setTheme}
+          onOpenCustomTheme={() => setCustomThemeModalOpen(true)}
           onToggleSound={handleToggleSound}
           onLeaveRoom={leaveRoom}
           onExitSolo={() => setSoloGame(null)}
@@ -180,7 +226,9 @@ export default function App() {
             pendingAuthInfo={pendingAuthInfo}
             errorMessage={errorMessage}
             theme={theme}
+            customTheme={customTheme}
             onChangeTheme={setTheme}
+            onOpenCustomTheme={() => setCustomThemeModalOpen(true)}
             onClearError={() => setErrorMessage(null)}
             onCreateRoom={createRoom}
             onJoinRoom={joinRoom}
@@ -188,6 +236,21 @@ export default function App() {
           />
         )}
       </div>
+
+      {/* Custom Personal Theme Builder Modal */}
+      <CustomThemeModal
+        open={customThemeModalOpen}
+        initialConfig={customTheme}
+        onClose={() => setCustomThemeModalOpen(false)}
+        onSave={(cfg) => {
+          const ok = saveCustomTheme(cfg);
+          if (!ok) return false;
+          setCustomTheme(cfg);
+          setTheme('custom');
+          setCustomThemeModalOpen(false);
+          return true;
+        }}
+      />
 
       {/* Winner Celebration Modal */}
       {inOnlineRoom && roomState && (

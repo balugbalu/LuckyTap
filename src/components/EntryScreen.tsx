@@ -11,10 +11,12 @@ import {
   Lock,
   Minus,
   Palette,
+  Pencil,
   Plus,
   QrCode,
   ShieldCheck,
   Shuffle,
+  Sparkles,
   Ticket,
   Trophy,
   Users,
@@ -31,7 +33,7 @@ import {
   MODE_CONFIGS,
   RoomPrivacy,
 } from '../types/game';
-import { AppThemeId, THEME_OPTIONS } from '../types/theme';
+import { AppThemeId, CustomThemeConfig, THEME_OPTIONS } from '../types/theme';
 import { generateTicketForMode } from '../utils/tickets';
 import { QrScannerModal } from './QrScannerModal';
 import { BingoTicket } from './BingoTicket';
@@ -43,7 +45,9 @@ interface EntryScreenProps {
   pendingAuthInfo: { roomId: string; roomName: string; mode: GameMode } | null;
   errorMessage: string | null;
   theme: AppThemeId;
+  customTheme: CustomThemeConfig | null;
   onChangeTheme: (theme: AppThemeId) => void;
+  onOpenCustomTheme: () => void;
   onClearError: () => void;
   onCreateRoom: (params: {
     displayName: string;
@@ -84,7 +88,9 @@ export function EntryScreen({
   pendingAuthInfo,
   errorMessage,
   theme,
+  customTheme,
   onChangeTheme,
+  onOpenCustomTheme,
   onClearError,
   onCreateRoom,
   onJoinRoom,
@@ -220,8 +226,25 @@ export function EntryScreen({
               (Only for your screen)
             </span>
           </div>
+          <button
+            type="button"
+            onClick={onOpenCustomTheme}
+            className="theme-accent-box inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition-opacity hover:opacity-90"
+          >
+            {customTheme ? (
+              <>
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Edit My Theme</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>Create Own Theme</span>
+              </>
+            )}
+          </button>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
           {THEME_OPTIONS.map((opt) => {
             const active = opt.id === theme;
             return (
@@ -260,12 +283,59 @@ export function EntryScreen({
               </button>
             );
           })}
+
+          {/* 8th slot: Personal Custom Theme */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!customTheme || theme === 'custom') {
+                onOpenCustomTheme();
+              } else {
+                onChangeTheme('custom');
+              }
+            }}
+            className={`flex min-h-[46px] items-center gap-2 rounded-xl border p-1.5 text-left text-xs font-bold transition-all ${
+              theme === 'custom'
+                ? 'theme-accent-box ring-2 ring-emerald-400/40'
+                : 'theme-panel hover:opacity-90'
+            }`}
+          >
+            {customTheme?.imageDataUrl ? (
+              <img
+                src={customTheme.imageDataUrl}
+                alt={customTheme.name}
+                referrerPolicy="no-referrer"
+                className="h-8 w-10 rounded-lg object-cover border border-black/20 shrink-0"
+              />
+            ) : customTheme ? (
+              <span
+                className="flex h-8 w-10 items-center justify-center -space-x-1 rounded-lg border border-white/15 shrink-0"
+                style={{ backgroundColor: customTheme.backgroundColor }}
+              >
+                <span
+                  className="h-2.5 w-2.5 rounded-full border border-black/25"
+                  style={{ backgroundColor: customTheme.accentColor }}
+                />
+                <span
+                  className="h-2.5 w-2.5 rounded-full border border-black/25"
+                  style={{ backgroundColor: customTheme.secondaryColor }}
+                />
+              </span>
+            ) : (
+              <span className="theme-accent-box flex h-8 w-10 items-center justify-center rounded-lg shrink-0">
+                <Plus className="h-4 w-4" />
+              </span>
+            )}
+            <span className="truncate">
+              {customTheme ? customTheme.name : 'Create Own'}
+            </span>
+          </button>
         </div>
       </section>
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
-        {/* Left Editorial Hero & Rules Summary */}
-        <section className="lg:col-span-5 lg:pt-2">
+        {/* Left Editorial Hero & Rules Summary (Frosted Glass Card for high readability) */}
+        <section className="glass-surface rounded-3xl p-6 sm:p-8 lg:col-span-5">
           <p className="text-xs font-bold uppercase tracking-wider theme-accent-text">
             Play Together · Or Generate a Paper-Game Ticket
           </p>
