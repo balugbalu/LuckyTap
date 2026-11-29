@@ -8,10 +8,12 @@ import {
   Link2,
   Lock,
   Play,
+  QrCode,
   Shuffle,
   Users,
   Globe,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   BingoTicket as BingoTicketType,
   GameTicket,
@@ -176,8 +178,32 @@ export function LobbyBento({
             </div>
           </div>
 
-          {/* One-Click Shareable Invite Link */}
-          <div className="mt-4">
+          {/* QR Code & One-Click Shareable Invite Link */}
+          <div className="mt-4 space-y-3">
+            <div className="flex flex-col items-center gap-4 rounded-2xl border border-white/[0.08] bg-slate-950/60 p-4 sm:flex-row">
+              <div className="shrink-0 rounded-2xl bg-white p-2.5 shadow-lg">
+                <QRCodeSVG
+                  value={inviteUrl}
+                  size={104}
+                  level="M"
+                  bgColor="#FFFFFF"
+                  fgColor="#0B0F19"
+                />
+              </div>
+              <div className="text-center sm:text-left">
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300">
+                  <QrCode className="h-3.5 w-3.5" />
+                  <span>Scan to Join Instantly</span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                  Point any phone camera at this QR code to open the invite link
+                  {roomState.privacy === 'PRIVATE'
+                    ? ' and enter the 4-digit key.'
+                    : ' directly.'}
+                </p>
+              </div>
+            </div>
+
             <button
               type="button"
               onClick={() => handleCopy(inviteUrl, 'LINK')}
