@@ -122,13 +122,29 @@ export const PATTERN_LABELS: Record<PatternId, string> = {
   FULL_HOUSE: 'Full House',
 };
 
+export interface SharedThemePayload {
+  id: string;
+  senderId: string;
+  senderName: string;
+  theme: {
+    name: string;
+    isLight: boolean;
+    backgroundColor: string;
+    accentColor: string;
+    secondaryColor: string;
+    imageDataUrl: string | null;
+  };
+  sharedAt: number;
+}
+
 // PeerJS Wire Protocol
 export type ClientMessage =
   | { type: 'JOIN_REQUEST'; name: string; accessKey?: string; clientToken: string }
   | { type: 'SHUFFLE_TICKET'; ticket: GameTicket }
   | { type: 'PICK_NUMBER'; number: number }
   | { type: 'UPDATE_DAUB_COUNT'; daubCount: number }
-  | { type: 'CLAIM_WIN'; pattern: PatternId; daubedNumbers: number[] };
+  | { type: 'CLAIM_WIN'; pattern: PatternId; daubedNumbers: number[] }
+  | { type: 'SHARE_THEME'; theme: SharedThemePayload['theme'] };
 
 export type HostMessage =
   | {
@@ -143,6 +159,7 @@ export type HostMessage =
   | { type: 'TICKET_UPDATED'; ticket: GameTicket }
   | { type: 'NEW_ROUND_TICKET'; ticket: GameTicket }
   | { type: 'WIN_REJECTED'; reason: string }
+  | { type: 'THEME_SHARED'; shared: SharedThemePayload }
   | { type: 'TOAST'; message: string; variant?: 'info' | 'success' | 'error' };
 
 export type ConnectionPhase =

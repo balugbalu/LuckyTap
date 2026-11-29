@@ -1,22 +1,34 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   AlertCircle,
   Check,
+  Copy,
+  Download,
   ImagePlus,
+  Link2,
   Moon,
   Palette,
+  QrCode,
+  Send,
+  Share2,
   Sun,
   Trash2,
   X,
 } from 'lucide-react';
 import {
+  buildThemeShareUrl,
   CustomThemeConfig,
+  decodeThemeShareCode,
   DEFAULT_CUSTOM_THEME,
+  encodeThemeShareCode,
 } from '../types/theme';
 
 interface CustomThemeModalProps {
   open: boolean;
   initialConfig: CustomThemeConfig | null;
+  canShareToRoom?: boolean;
+  onShareToRoom?: (config: CustomThemeConfig) => void;
   onClose: () => void;
   onSave: (config: CustomThemeConfig) => boolean;
 }
@@ -77,7 +89,7 @@ function resizeImageToDataUrl(file: File): Promise<string> {
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
         try {
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
           resolve(dataUrl);
         } catch {
           reject(new Error('Could not encode image.'));
@@ -92,6 +104,8 @@ function resizeImageToDataUrl(file: File): Promise<string> {
 export function CustomThemeModal({
   open,
   initialConfig,
+  canShareToRoom = false,
+  onShareToRoom,
   onClose,
   onSave,
 }: CustomThemeModalProps) {
@@ -110,6 +124,14 @@ export function CustomThemeModal({
   const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [shareOpen, setShareOpen] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const [copiedState, setCopiedState] = useState<'link' | 'code' | 'room' | null>(
+    null
+  );
+  const [importInput, setImportInput] = useState('');
+  const [importStatus, setImportStatus] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
     const src = initialConfig ?? DEFAULT_CUSTOM_THEME;
@@ -120,7 +142,30 @@ export function CustomThemeModal({
     setSecondaryColor(src.secondaryColor);
     setImageDataUrl(src.imageDataUrl);
     setErrorMsg(null);
+    setShareOpen(false);
+    setShowQr(false);
+    setCopiedState(null);
+    setImportInput('');
+    setImportStatus(null);
   }, [open, initialConfig]);
+
+  const draftConfig: CustomThemeConfig = useMemo(
+    () => ({
+      name: name.trim().slice(0, 20) || 'My Theme',
+      isLight,
+      backgroundColor,
+      accentColor,
+      secondaryColor,
+      imageDataUrl,
+    }),
+    [name, isLight, backgroundColor, accentColor, secondaryColor, imageDataUrl]
+  );
+
+  const shareUrl = useMemo(() => buildThemeShareUrl(draftConfig), [draftConfig]);
+  const shareCode = useMemo(
+    () => encodeThemeShareCode(draftConfig),
+    [draftConfig]
+  );
 
   if (!open) return null;
 
@@ -143,18 +188,45 @@ export function CustomThemeModal({
     }
   };
 
+  const handleCopy = async (kind: 'link' | 'code') => {
+    const text = kind === 'link' ? shareUrl : shareCode;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedState(kind);
+      setTimeout(() => setCopiedState(null), 2200);
+    } catch {
+      setErrorMsg('Could not copy to clipboard.');
+    }
+  };
+
+  const handleShareWithRoom = () => {
+    if (!onShareToRoom) return;
+    onShareToRoom(draftConfig);
+    setCopiedState('room');
+    setTimeout(() => setCopiedState(null), 2200);
+  };
+
+  const handleImport = () => {
+    setImportStatus(null);
+    const decoded = decodeThemeShareCode(importInput);
+    if (!decoded) {
+      setImportStatus('Could not read that theme link or code. Please check and try again.');
+      return;
+    }
+    setName(decoded.name);
+    setIsLight(decoded.isLight);
+    setBackgroundColor(decoded.backgroundColor);
+    setAccentColor(decoded.accentColor);
+    setSecondaryColor(decoded.secondaryColor);
+    setImageDataUrl(decoded.imageDataUrl);
+    setImportInput('');
+    setImportStatus(`Loaded "${decoded.name}"! Tap Save & Apply Theme below to use it.`);
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const cleaned: CustomThemeConfig = {
-      name: name.trim().slice(0, 20) || 'My Theme',
-      isLight,
-      backgroundColor,
-      accentColor,
-      secondaryColor,
-      imageDataUrl,
-    };
-    const saved = onSave(cleaned);
+    const saved = onSave(draftConfig);
     if (!saved) {
       setErrorMsg(
         'Could not save theme in browser storage. Try removing or choosing a smaller picture.'
@@ -166,7 +238,7 @@ export function CustomThemeModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Create Your Own Theme"
+      aria-label="Create or Share Your Theme"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md overflow-y-auto"
       style={{ backgroundColor: 'var(--modal-backdrop)' }}
     >
@@ -181,10 +253,10 @@ export function CustomThemeModal({
             </div>
             <div>
               <h2 className="font-display text-lg font-extrabold theme-text">
-                Create Your Own Theme
+                Create &amp; Share Theme
               </h2>
               <p className="text-xs theme-text-muted">
-                Saved on your device only — does not change other players&apos; screens.
+                Personal to your screen—or share a link, QR, or with your room.
               </p>
             </div>
           </div>
@@ -478,6 +550,144 @@ export function CustomThemeModal({
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Share / Import Theme Panel */}
+          <div className="theme-panel rounded-xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Share2 className="h-4 w-4 theme-accent-text shrink-0" />
+                <span className="text-xs font-bold theme-text">
+                  Share or Load a Friend&apos;s Theme
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareOpen((v) => !v)}
+                className="theme-input rounded-lg px-2.5 py-1 text-[11px] font-bold hover:opacity-85"
+              >
+                {shareOpen ? 'Hide' : 'Open'}
+              </button>
+            </div>
+
+            {shareOpen && (
+              <div className="space-y-3 pt-1">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy('link')}
+                    className="theme-accent-box inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold hover:opacity-90"
+                  >
+                    {copiedState === 'link' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Link2 className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {copiedState === 'link' ? 'Copied Link!' : 'Copy Share Link'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopy('code')}
+                    className="theme-input inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold hover:opacity-85"
+                  >
+                    {copiedState === 'code' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {copiedState === 'code' ? 'Copied!' : 'Copy Code'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowQr((q) => !q)}
+                    className="theme-input inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-bold hover:opacity-85"
+                  >
+                    <QrCode className="h-3.5 w-3.5" />
+                    <span>{showQr ? 'Hide QR' : 'QR'}</span>
+                  </button>
+                </div>
+
+                {canShareToRoom && onShareToRoom && (
+                  <button
+                    type="button"
+                    onClick={handleShareWithRoom}
+                    className="theme-secondary-box flex w-full min-h-[40px] items-center justify-center gap-2 rounded-xl px-3 text-xs font-bold hover:opacity-90"
+                  >
+                    {copiedState === 'room' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Send className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {copiedState === 'room'
+                        ? 'Shared with Everyone in Room!'
+                        : 'Share With Everyone in This Room (Includes Picture)'}
+                    </span>
+                  </button>
+                )}
+
+                {imageDataUrl && (
+                  <p className="text-[11px] theme-text-muted">
+                    Links and QR codes share your theme name and colors. Use{' '}
+                    <strong>Share With Room</strong> during a match to send your
+                    picture too.
+                  </p>
+                )}
+
+                {showQr && (
+                  <div className="flex flex-col items-center gap-2 rounded-xl bg-white p-3 text-slate-900">
+                    <QRCodeSVG value={shareUrl} size={148} />
+                    <span className="text-[11px] font-semibold text-slate-600">
+                      Scan to load &ldquo;{draftConfig.name}&rdquo;
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  className="border-t pt-2.5"
+                  style={{ borderColor: 'var(--surface-border)' }}
+                >
+                  <label
+                    htmlFor="import-theme-input"
+                    className="block text-[11px] font-bold theme-text-soft"
+                  >
+                    Have a friend&apos;s theme link or code?
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <input
+                      id="import-theme-input"
+                      type="text"
+                      value={importInput}
+                      onChange={(e) => {
+                        setImportInput(e.target.value);
+                        setImportStatus(null);
+                      }}
+                      placeholder="Paste link or VCT-... code"
+                      className="theme-input min-w-0 flex-1 min-h-[38px] rounded-xl px-3 text-xs focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleImport}
+                      className="theme-accent-box inline-flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl px-3 text-xs font-bold hover:opacity-90"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      <span>Load</span>
+                    </button>
+                  </div>
+                  {importStatus && (
+                    <p className="mt-1.5 text-[11px] font-medium theme-accent-text">
+                      {importStatus}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {errorMsg && (

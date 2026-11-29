@@ -142,7 +142,7 @@ export function QrScannerModal({
               onClose();
             } else {
               setScanHint(
-                'QR code found, but it is not a VelvetCall room link.'
+                'QR code found, but it is not a LuckyTap room link.'
               );
             }
           }

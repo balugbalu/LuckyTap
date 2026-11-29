@@ -16,8 +16,14 @@ import {
   PlayerInfo,
   PublicRoomState,
   RoomPrivacy,
+  SharedThemePayload,
   WinnerRecord,
 } from '../types/game';
+import {
+  CustomThemeConfig,
+  DEFAULT_CUSTOM_THEME,
+  isValidHexColor,
+} from '../types/theme';
 import {
   drawCryptoRandomNumber,
   generateAccessKey,
@@ -76,6 +82,7 @@ export function usePeerRoom() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [latestWinnerBanner, setLatestWinnerBanner] = useState<WinnerRecord | null>(null);
+  const [sharedRoomThemes, setSharedRoomThemes] = useState<SharedThemePayload[]>([]);
 
   // Refs for authoritative Host operations
   const peerRef = useRef<Peer | null>(null);
@@ -185,6 +192,7 @@ export function usePeerRoom() {
     setPendingAuthInfo(null);
     setErrorMessage(null);
     setLatestWinnerBanner(null);
+    setSharedRoomThemes([]);
     setConnectionPhase('IDLE');
 
     // Clean ?room= param from URL without reloading
@@ -456,6 +464,63 @@ export function usePeerRoom() {
     [broadcastState, pushToast]
   );
 
+  const hostHandleShareTheme = useCallback(
+    (senderId: string, rawTheme: SharedThemePayload['theme']) => {
+      const cur = stateRef.current;
+      if (!cur) return;
+      const sender = cur.players.find((p) => p.id === senderId);
+      if (!sender) return;
+
+      const cleanTheme: SharedThemePayload['theme'] = {
+        name: (rawTheme.name || 'Shared Theme').trim().slice(0, 20) || 'Shared Theme',
+        isLight: Boolean(rawTheme.isLight),
+        backgroundColor: isValidHexColor(rawTheme.backgroundColor)
+          ? rawTheme.backgroundColor
+          : DEFAULT_CUSTOM_THEME.backgroundColor,
+        accentColor: isValidHexColor(rawTheme.accentColor)
+          ? rawTheme.accentColor
+          : DEFAULT_CUSTOM_THEME.accentColor,
+        secondaryColor: isValidHexColor(rawTheme.secondaryColor)
+          ? rawTheme.secondaryColor
+          : DEFAULT_CUSTOM_THEME.secondaryColor,
+        imageDataUrl:
+          typeof rawTheme.imageDataUrl === 'string' &&
+          rawTheme.imageDataUrl.startsWith('data:image/') &&
+          rawTheme.imageDataUrl.length <= 600_000
+            ? rawTheme.imageDataUrl
+            : null,
+      };
+
+      const shared: SharedThemePayload = {
+        id: `${senderId}-${Date.now()}`,
+        senderId,
+        senderName: sender.name,
+        theme: cleanTheme,
+        sharedAt: Date.now(),
+      };
+
+      setSharedRoomThemes((prev) => [
+        shared,
+        ...prev.filter((item) => item.senderId !== senderId),
+      ].slice(0, 10));
+
+      const msg: HostMessage = { type: 'THEME_SHARED', shared };
+      clientConnsRef.current.forEach((conn) => {
+        if (conn.open) {
+          conn.send(msg);
+        }
+      });
+
+      if (senderId !== cur.hostId) {
+        pushToast(
+          `${sender.name} shared theme "${cleanTheme.name}"! Open Themes menu to apply.`,
+          'info'
+        );
+      }
+    },
+    [pushToast]
+  );
+
   const setupHostConnectionListeners = useCallback(
     (conn: DataConnection) => {
       let boundPlayerId: string | null = null;
@@ -586,6 +651,8 @@ export function usePeerRoom() {
           broadcastState({ ...cur, players: nextPlayers });
         } else if (msg.type === 'CLAIM_WIN') {
           hostHandleClaimWin(boundPlayerId, msg.pattern, msg.daubedNumbers, conn);
+        } else if (msg.type === 'SHARE_THEME') {
+          hostHandleShareTheme(boundPlayerId, msg.theme);
         }
       });
 
@@ -625,7 +692,13 @@ export function usePeerRoom() {
       conn.on('close', handleDisconnect);
       conn.on('error', handleDisconnect);
     },
-    [broadcastState, hostHandleClaimWin, hostHandlePickOrDraw, pushToast]
+    [
+      broadcastState,
+      hostHandleClaimWin,
+      hostHandlePickOrDraw,
+      hostHandleShareTheme,
+      pushToast,
+    ]
   );
 
   // Create a Room (Host)
@@ -844,6 +917,20 @@ export function usePeerRoom() {
           if (msg.type === 'WIN_REJECTED') {
             soundEngine.playError();
             pushToast(msg.reason, 'error');
+            return;
+          }
+
+          if (msg.type === 'THEME_SHARED') {
+            setSharedRoomThemes((prev) => [
+              msg.shared,
+              ...prev.filter((item) => item.senderId !== msg.shared.senderId),
+            ].slice(0, 10));
+            if (msg.shared.senderId !== myPlayerId) {
+              pushToast(
+                `${msg.shared.senderName} shared theme "${msg.shared.theme.name}"! Open Themes menu to apply.`,
+                'info'
+              );
+            }
             return;
           }
 
@@ -1117,6 +1204,34 @@ export function usePeerRoom() {
     });
   }, [broadcastState]);
 
+  const shareThemeToRoom = useCallback(
+    (themeCfg: CustomThemeConfig) => {
+      const cur = stateRef.current;
+      if (!cur || !myPlayerId) return;
+
+      const payload: SharedThemePayload['theme'] = {
+        name: themeCfg.name,
+        isLight: themeCfg.isLight,
+        backgroundColor: themeCfg.backgroundColor,
+        accentColor: themeCfg.accentColor,
+        secondaryColor: themeCfg.secondaryColor,
+        imageDataUrl: themeCfg.imageDataUrl,
+      };
+
+      if (isHostRef.current) {
+        hostHandleShareTheme(myPlayerId, payload);
+        pushToast(`Shared "${themeCfg.name}" with the room!`, 'success');
+      } else if (hostConnRef.current?.open) {
+        hostConnRef.current.send({
+          type: 'SHARE_THEME',
+          theme: payload,
+        } satisfies ClientMessage);
+        pushToast(`Shared "${themeCfg.name}" with the room!`, 'success');
+      }
+    },
+    [hostHandleShareTheme, myPlayerId, pushToast]
+  );
+
   const isHost = useMemo(
     () => Boolean(roomState && myPlayerId && roomState.hostId === myPlayerId),
     [roomState, myPlayerId]
@@ -1137,6 +1252,7 @@ export function usePeerRoom() {
     setErrorMessage,
     toasts,
     latestWinnerBanner,
+    sharedRoomThemes,
     dismissWinnerBanner: () => setLatestWinnerBanner(null),
     createRoom,
     joinRoom,
@@ -1151,5 +1267,6 @@ export function usePeerRoom() {
     claimWin,
     playAgain,
     finishRoundEarly,
+    shareThemeToRoom,
   };
 }

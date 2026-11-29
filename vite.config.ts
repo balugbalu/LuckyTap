@@ -22,8 +22,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'VelvetCall — Bingo & Housie',
-          short_name: 'VelvetCall',
+          name: 'LuckyTap — Bingo & Housie',
+          short_name: 'LuckyTap',
           description:
             'Play Bingo (1–25), Housie / Tambola (1–99), or Paper Game Tickets right from your phone.',
           theme_color: '#0B0F19',

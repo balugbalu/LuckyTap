@@ -45,7 +45,7 @@ export function PWAInstallButton({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Add VelvetCall to Home Screen"
+      aria-label="Add LuckyTap to Home Screen"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
       style={{ backgroundColor: 'var(--modal-backdrop)' }}
     >
@@ -67,10 +67,10 @@ export function PWAInstallButton({
         </div>
 
         <h2 className="mt-4 font-display text-lg font-extrabold theme-text">
-          Add VelvetCall to Home Screen
+          Add LuckyTap to Home Screen
         </h2>
         <p className="mt-1.5 text-xs leading-relaxed theme-text-muted">
-          Install VelvetCall on your phone so it opens full-screen like a real
+          Install LuckyTap on your phone so it opens full-screen like a real
           app—even offline for Paper Game Tickets.
         </p>
 
@@ -131,7 +131,7 @@ export function PWAInstallButton({
             </div>
             <div className="min-w-0">
               <div className="text-xs font-bold theme-text truncate">
-                Get VelvetCall as an App
+                Get LuckyTap as an App
               </div>
               <div className="text-[11px] theme-text-muted truncate">
                 Add to your phone&apos;s home screen for quick full-screen play.
@@ -168,7 +168,7 @@ export function PWAInstallButton({
       <button
         type="button"
         onClick={handleAction}
-        aria-label="Add VelvetCall to your home screen"
+        aria-label="Add LuckyTap to your home screen"
         className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
           isColoredDarkHeader
             ? 'border-white/25 bg-white/15 text-white hover:bg-white/25'

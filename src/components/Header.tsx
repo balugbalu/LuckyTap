@@ -5,12 +5,17 @@ import {
   LogOut,
   Palette,
   Pencil,
+  Send,
   Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import { MODE_CONFIGS, PublicRoomState } from '../types/game';
+import {
+  MODE_CONFIGS,
+  PublicRoomState,
+  SharedThemePayload,
+} from '../types/game';
 import {
   AppThemeId,
   CustomThemeConfig,
@@ -27,8 +32,11 @@ interface HeaderProps {
   soundEnabled: boolean;
   theme: AppThemeId;
   customTheme: CustomThemeConfig | null;
+  sharedRoomThemes?: SharedThemePayload[];
   onChangeTheme: (theme: AppThemeId) => void;
   onOpenCustomTheme: () => void;
+  onShareThemeToRoom?: (theme: CustomThemeConfig) => void;
+  onApplySharedTheme?: (theme: CustomThemeConfig) => void;
   onToggleSound: () => void;
   onLeaveRoom: () => void;
   onExitSolo?: () => void;
@@ -41,8 +49,11 @@ export function Header({
   soundEnabled,
   theme,
   customTheme,
+  sharedRoomThemes = [],
   onChangeTheme,
   onOpenCustomTheme,
+  onShareThemeToRoom,
+  onApplySharedTheme,
   onToggleSound,
   onLeaveRoom,
   onExitSolo,
@@ -97,7 +108,7 @@ export function Header({
             isColoredDarkHeader ? 'text-white' : 'theme-text'
           }`}
         >
-          VelvetCall
+          LuckyTap
         </span>
 
         {/* Zone 2: Unboxed contextual metadata */}
@@ -324,8 +335,74 @@ export function Header({
                   )}
                 </div>
 
+                {sharedRoomThemes.length > 0 && onApplySharedTheme && (
+                  <div
+                    className="mt-2 border-t pt-2"
+                    style={{ borderColor: 'var(--surface-border)' }}
+                  >
+                    <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider theme-text-muted">
+                      Shared in Room
+                    </div>
+                    <div className="space-y-1 max-h-40 overflow-y-auto">
+                      {sharedRoomThemes.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            onApplySharedTheme(item.theme);
+                            setThemeMenuOpen(false);
+                          }}
+                          className="flex w-full min-h-[42px] items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold theme-text hover:opacity-85"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {item.theme.imageDataUrl ? (
+                              <img
+                                src={item.theme.imageDataUrl}
+                                alt={item.theme.name}
+                                referrerPolicy="no-referrer"
+                                className="h-7 w-10 rounded-lg object-cover border border-black/20 shrink-0"
+                              />
+                            ) : (
+                              <span
+                                className="flex h-7 w-10 items-center justify-center -space-x-1 rounded-lg border border-white/15 shrink-0"
+                                style={{
+                                  backgroundColor: item.theme.backgroundColor,
+                                }}
+                              >
+                                <span
+                                  className="h-3 w-3 rounded-full border border-black/25"
+                                  style={{
+                                    backgroundColor: item.theme.accentColor,
+                                  }}
+                                />
+                                <span
+                                  className="h-3 w-3 rounded-full border border-black/25"
+                                  style={{
+                                    backgroundColor: item.theme.secondaryColor,
+                                  }}
+                                />
+                              </span>
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate leading-tight">
+                                {item.theme.name}
+                              </div>
+                              <div className="text-[10px] theme-text-muted truncate">
+                                by {item.senderName}
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold theme-accent-text shrink-0">
+                            Apply
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div
-                  className="mt-2 border-t pt-2"
+                  className="mt-2 border-t pt-2 space-y-1.5"
                   style={{ borderColor: 'var(--surface-border)' }}
                 >
                   <button
@@ -339,15 +416,29 @@ export function Header({
                     {customTheme ? (
                       <>
                         <Pencil className="h-3.5 w-3.5" />
-                        <span>Edit My Theme</span>
+                        <span>Edit / Share My Theme</span>
                       </>
                     ) : (
                       <>
                         <Sparkles className="h-3.5 w-3.5" />
-                        <span>Create Own Theme</span>
+                        <span>Create &amp; Share Theme</span>
                       </>
                     )}
                   </button>
+
+                  {roomState && customTheme && onShareThemeToRoom && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onShareThemeToRoom(customTheme);
+                        setThemeMenuOpen(false);
+                      }}
+                      className="theme-secondary-box flex w-full min-h-[38px] items-center justify-center gap-2 rounded-xl px-3 text-xs font-bold transition-opacity hover:opacity-90"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>Share With Room</span>
+                    </button>
+                  )}
                 </div>
               </div>
             )}

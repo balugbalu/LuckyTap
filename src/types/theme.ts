@@ -153,6 +153,111 @@ export function saveCustomTheme(cfg: CustomThemeConfig): boolean {
   }
 }
 
+export function isValidHexColor(val: unknown): val is string {
+  return typeof val === 'string' && /^#[0-9A-Fa-f]{6}$/.test(val.trim());
+}
+
+export function encodeThemeShareCode(cfg: CustomThemeConfig): string {
+  const payload = {
+    n: (cfg.name || 'My Theme').trim().slice(0, 20) || 'My Theme',
+    l: cfg.isLight ? 1 : 0,
+    b: isValidHexColor(cfg.backgroundColor)
+      ? cfg.backgroundColor
+      : DEFAULT_CUSTOM_THEME.backgroundColor,
+    a: isValidHexColor(cfg.accentColor)
+      ? cfg.accentColor
+      : DEFAULT_CUSTOM_THEME.accentColor,
+    s: isValidHexColor(cfg.secondaryColor)
+      ? cfg.secondaryColor
+      : DEFAULT_CUSTOM_THEME.secondaryColor,
+  };
+  const json = JSON.stringify(payload);
+  const bytes = new TextEncoder().encode(json);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  const b64 = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `VCT-${b64}`;
+}
+
+export function buildThemeShareUrl(cfg: CustomThemeConfig): string {
+  const code = encodeThemeShareCode(cfg);
+  try {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('theme', code);
+    return url.toString();
+  } catch {
+    return `?theme=${encodeURIComponent(code)}`;
+  }
+}
+
+export function decodeThemeShareCode(input: string): CustomThemeConfig | null {
+  try {
+    let raw = input.trim();
+    if (!raw) return null;
+
+    if (raw.includes('theme=')) {
+      try {
+        const url = new URL(raw, 'https://velvetcall.local');
+        const param = url.searchParams.get('theme');
+        if (param) raw = param.trim();
+      } catch {
+        const idx = raw.indexOf('theme=');
+        if (idx >= 0) {
+          raw = decodeURIComponent(raw.slice(idx + 6).split('&')[0]);
+        }
+      }
+    }
+
+    if (raw.startsWith('VCT-')) {
+      raw = raw.slice(4);
+    }
+
+    let b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+    while (b64.length % 4 !== 0) {
+      b64 += '=';
+    }
+
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const json = new TextDecoder().decode(bytes);
+    const parsed = JSON.parse(json) as {
+      n?: unknown;
+      l?: unknown;
+      b?: unknown;
+      a?: unknown;
+      s?: unknown;
+    };
+
+    if (
+      !isValidHexColor(parsed.b) ||
+      !isValidHexColor(parsed.a) ||
+      !isValidHexColor(parsed.s)
+    ) {
+      return null;
+    }
+
+    return {
+      name:
+        typeof parsed.n === 'string' && parsed.n.trim()
+          ? parsed.n.trim().slice(0, 20)
+          : 'Shared Theme',
+      isLight: Boolean(parsed.l),
+      backgroundColor: parsed.b,
+      accentColor: parsed.a,
+      secondaryColor: parsed.s,
+      imageDataUrl: null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   const full =

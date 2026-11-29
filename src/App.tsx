@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
+import { Check, Palette, X } from 'lucide-react';
 import { usePeerRoom } from './hooks/usePeerRoom';
 import { soundEngine } from './utils/sound';
 import { GameMode, GameTicket, MODE_CONFIGS } from './types/game';
 import {
   AppThemeId,
   CustomThemeConfig,
+  decodeThemeShareCode,
   DEFAULT_CUSTOM_THEME,
   getCustomThemeCssVars,
   getSavedCustomTheme,
@@ -30,6 +32,16 @@ export default function App() {
     getSavedCustomTheme()
   );
   const [customThemeModalOpen, setCustomThemeModalOpen] = useState(false);
+  const [pendingIncomingTheme, setPendingIncomingTheme] =
+    useState<CustomThemeConfig | null>(() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const rawTheme = params.get('theme');
+        return rawTheme ? decodeThemeShareCode(rawTheme) : null;
+      } catch {
+        return null;
+      }
+    });
   const [soloGame, setSoloGame] = useState<{
     mode: GameMode;
     ticket: GameTicket;
@@ -91,6 +103,7 @@ export default function App() {
     setErrorMessage,
     toasts,
     latestWinnerBanner,
+    sharedRoomThemes,
     dismissWinnerBanner,
     createRoom,
     joinRoom,
@@ -105,7 +118,26 @@ export default function App() {
     claimWin,
     playAgain,
     finishRoundEarly,
+    shareThemeToRoom,
   } = usePeerRoom();
+
+  const clearThemeParamFromUrl = () => {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('theme')) {
+        url.searchParams.delete('theme');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {}
+  };
+
+  const applySharedCustomTheme = (cfg: CustomThemeConfig) => {
+    saveCustomTheme(cfg);
+    setCustomTheme(cfg);
+    setTheme('custom');
+    soundEngine.setTheme('custom', cfg.isLight);
+    soundEngine.playThemeSwitch();
+  };
 
   const handleToggleSound = () => {
     const next = !soundEnabled;
@@ -178,8 +210,11 @@ export default function App() {
           soundEnabled={soundEnabled}
           theme={theme}
           customTheme={customTheme}
+          sharedRoomThemes={sharedRoomThemes}
           onChangeTheme={setTheme}
           onOpenCustomTheme={() => setCustomThemeModalOpen(true)}
+          onShareThemeToRoom={shareThemeToRoom}
+          onApplySharedTheme={applySharedCustomTheme}
           onToggleSound={handleToggleSound}
           onLeaveRoom={leaveRoom}
           onExitSolo={() => setSoloGame(null)}
@@ -235,10 +270,18 @@ export default function App() {
         )}
       </div>
 
-      {/* Custom Personal Theme Builder Modal */}
+      {/* Custom Personal Theme Builder & Share Modal */}
       <CustomThemeModal
         open={customThemeModalOpen}
         initialConfig={customTheme}
+        canShareToRoom={inOnlineRoom}
+        onShareToRoom={(cfg) => {
+          saveCustomTheme(cfg);
+          setCustomTheme(cfg);
+          setTheme('custom');
+          soundEngine.setTheme('custom', cfg.isLight);
+          shareThemeToRoom(cfg);
+        }}
         onClose={() => setCustomThemeModalOpen(false)}
         onSave={(cfg) => {
           const ok = saveCustomTheme(cfg);
@@ -251,6 +294,114 @@ export default function App() {
           return true;
         }}
       />
+
+      {/* Incoming Shared Theme Invite Modal (from ?theme= link) */}
+      {pendingIncomingTheme && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shared Theme Invite"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
+          style={{ backgroundColor: 'var(--modal-backdrop)' }}
+        >
+          <div
+            className="glass-surface relative w-full max-w-sm rounded-3xl p-6"
+            style={{ backgroundColor: 'var(--surface-solid)' }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setPendingIncomingTheme(null);
+                clearThemeParamFromUrl();
+              }}
+              aria-label="Close"
+              className="theme-panel absolute right-4 top-4 inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl hover:opacity-80"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            <div className="theme-accent-box flex h-11 w-11 items-center justify-center rounded-2xl">
+              <Palette className="h-5 w-5" />
+            </div>
+
+            <h2 className="mt-4 font-display text-lg font-extrabold theme-text">
+              Shared Theme Received!
+            </h2>
+            <p className="mt-1 text-xs theme-text-muted">
+              A friend shared their custom theme{' '}
+              <strong className="theme-text">{pendingIncomingTheme.name}</strong>{' '}
+              with you.
+            </p>
+
+            <div
+              className="mt-4 rounded-2xl border p-3.5"
+              style={{
+                backgroundColor: pendingIncomingTheme.backgroundColor,
+                borderColor: pendingIncomingTheme.accentColor,
+              }}
+            >
+              <div
+                className="rounded-xl border p-3"
+                style={{
+                  backgroundColor: pendingIncomingTheme.isLight
+                    ? 'rgba(255, 255, 255, 0.86)'
+                    : 'rgba(15, 23, 42, 0.78)',
+                  borderColor: pendingIncomingTheme.accentColor,
+                  color: pendingIncomingTheme.isLight ? '#0F172A' : '#FFFFFF',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold truncate">
+                    {pendingIncomingTheme.name}
+                  </span>
+                  <span className="text-[10px] opacity-80">
+                    {pendingIncomingTheme.isLight ? 'Light Glass' : 'Dark Glass'}
+                  </span>
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <span
+                    className="h-5 w-5 rounded-full border border-white/40"
+                    style={{ backgroundColor: pendingIncomingTheme.backgroundColor }}
+                  />
+                  <span
+                    className="h-5 w-5 rounded-full border border-white/40"
+                    style={{ backgroundColor: pendingIncomingTheme.accentColor }}
+                  />
+                  <span
+                    className="h-5 w-5 rounded-full border border-white/40"
+                    style={{ backgroundColor: pendingIncomingTheme.secondaryColor }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingIncomingTheme(null);
+                  clearThemeParamFromUrl();
+                }}
+                className="theme-panel flex-1 min-h-[46px] rounded-2xl px-4 text-xs font-bold hover:opacity-85"
+              >
+                Keep Mine
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  applySharedCustomTheme(pendingIncomingTheme);
+                  setPendingIncomingTheme(null);
+                  clearThemeParamFromUrl();
+                }}
+                className="theme-cta flex-1 min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-2xl px-4 text-xs font-bold hover:brightness-105"
+              >
+                <Check className="h-4 w-4" />
+                <span>Apply Theme</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <OfflineIndicator />
 
