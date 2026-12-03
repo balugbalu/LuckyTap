@@ -37,12 +37,12 @@ export function configureWebRtcIceServers(): void {
 
       if (turnServers.length !== parsed.length) {
         console.warn(
-          '[LuckyTap] Ignored invalid TURN entries in VITE_TURN_SERVERS.'
+          '[WebRTC] Ignored invalid TURN entries in VITE_TURN_SERVERS.'
         );
       }
     } catch (error) {
       console.error(
-        '[LuckyTap] Could not parse VITE_TURN_SERVERS; continuing with STUN only.',
+        '[WebRTC] Could not parse VITE_TURN_SERVERS; continuing with STUN only.',
         error
       );
       return;
@@ -53,12 +53,12 @@ export function configureWebRtcIceServers(): void {
   const forceRelay = policy === 'relay';
   if (policy && policy !== 'all' && !forceRelay) {
     console.warn(
-      '[LuckyTap] VITE_ICE_TRANSPORT_POLICY must be "all" or "relay"; using browser default.'
+      '[WebRTC] VITE_ICE_TRANSPORT_POLICY must be "all" or "relay"; using browser default.'
     );
   }
   if (forceRelay && turnServers.length === 0) {
     console.warn(
-      '[LuckyTap] Relay-only ICE is enabled but no valid TURN server is configured; connections will fail.'
+      '[WebRTC] Relay-only ICE is enabled but no valid TURN server is configured; connections will fail.'
     );
   }
   if (turnServers.length === 0 && !forceRelay) return;
@@ -88,7 +88,7 @@ export function configureWebRtcIceServers(): void {
     window.RTCPeerConnection = wrappedPeerConnection;
   } catch (error) {
     console.error(
-      '[LuckyTap] Could not install TURN configuration in this browser.',
+      '[WebRTC] Could not install TURN configuration in this browser.',
       error
     );
   }

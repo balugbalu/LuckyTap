@@ -42,8 +42,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: basePath,
-          name: 'LuckyTap — Bingo, Housie & Board Games',
-          short_name: 'LuckyTap',
+          name: 'WebRTC — Bingo, Housie & Board Games',
+          short_name: 'WebRTC',
           description:
             'Play Bingo (1–25), Housie / Tambola (1–99), Snakes & Ladders, Ludo, Candy Land, or Paper Tickets online or offline.',
           theme_color: '#0B0F19',

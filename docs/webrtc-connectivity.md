@@ -1,6 +1,6 @@
 # WebRTC connectivity and TURN configuration
 
-LuckyTap uses PeerJS signaling plus a direct WebRTC DataChannel. GitHub Pages only serves the app; it does not relay game traffic. When offer/answer and ICE candidates are exchanged but the DataChannel never opens, the peers may be behind NATs or firewalls that prevent a direct ICE path.
+WebRTC uses PeerJS signaling plus a direct WebRTC DataChannel. GitHub Pages only serves the app; it does not relay game traffic. When offer/answer and ICE candidates are exchanged but the DataChannel never opens, the peers may be behind NATs or firewalls that prevent a direct ICE path.
 
 ## Configure TURN
 

@@ -71,7 +71,7 @@ export const COIN_ICON_PACKS: CoinIconPackDef[] = [
   },
 ];
 
-export const COIN_PACK_STORAGE_KEY = 'luckytap_coin_pack_v1';
+export const COIN_PACK_STORAGE_KEY = 'WebRTC_coin_pack_v1';
 
 export function isValidCoinPackId(val: unknown): val is CoinIconPackId {
   return (

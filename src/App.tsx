@@ -40,7 +40,7 @@ import { WinnerModal } from './components/WinnerModal';
 import { CustomThemeModal } from './components/CustomThemeModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 
-const NAV_PREFS_STORAGE_KEY = 'luckytap_nav_prefs_v2';
+const NAV_PREFS_STORAGE_KEY = 'WebRTC_nav_prefs_v2';
 
 function getSavedNavPrefs(): NavPrefs {
   try {

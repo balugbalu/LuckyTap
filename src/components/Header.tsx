@@ -577,7 +577,7 @@ export function Header({
     <>
       {isBottomDock ? (
         <>
-          {/* Minimal context strip ONLY when inside a room/offline match (no LuckyTap title on top) */}
+          {/* Minimal context strip ONLY when inside a room/offline match (no WebRTC title on top) */}
           {(roomState || soloModeLabel || signalingStatus !== 'connected') && (
             <header className="relative z-20 mx-auto flex w-full max-w-7xl items-center justify-center sm:justify-end gap-2.5 px-4 pt-3 pb-1 sm:px-6 theme-text-muted">
               {renderContextStatus(true)}
@@ -603,7 +603,7 @@ export function Header({
                   className="apple-glass-dock apple-dock-tab inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold shadow-2xl whitespace-nowrap opacity-90 hover:opacity-100"
                 >
                   <PanelBottom className="h-3.5 w-3.5 theme-accent-text shrink-0" />
-                  <span className="font-display font-extrabold">LuckyTap</span>
+                  <span className="font-display font-extrabold">WebRTC</span>
                   <ChevronUp className="h-3.5 w-3.5 opacity-75 shrink-0" />
                 </button>
               </div>
@@ -621,7 +621,7 @@ export function Header({
                     style={{ borderColor: 'var(--surface-border)' }}
                   >
                     <span className="font-display text-xs sm:text-sm font-extrabold tracking-tight theme-text whitespace-nowrap">
-                      LuckyTap
+                      WebRTC
                     </span>
                   </div>
 
@@ -753,7 +753,7 @@ export function Header({
                 isColoredDarkHeader ? 'text-white' : 'theme-text'
               }`}
             >
-              LuckyTap
+              WebRTC
             </span>
 
             <div
@@ -970,7 +970,7 @@ export function Header({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="LuckyTap Game Guide"
+          aria-label="WebRTC Game Guide"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md"
           style={{ backgroundColor: 'var(--modal-backdrop)' }}
         >
@@ -993,7 +993,7 @@ export function Header({
               </div>
               <div>
                 <h2 className="font-display text-xl font-extrabold theme-text">
-                  LuckyTap Game Guide
+                  WebRTC Game Guide
                 </h2>
                 <p className="text-xs theme-text-muted">
                   Rules &amp; modes for every game in the app
