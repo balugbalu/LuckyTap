@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from 'motion/react';
-import { Award, RotateCcw, X } from 'lucide-react';
+import { Award, LogOut, RotateCcw, X } from 'lucide-react';
 import { PublicRoomState, WinnerRecord } from '../types/game';
 
 interface WinnerModalProps {
@@ -8,6 +8,7 @@ interface WinnerModalProps {
   isHost: boolean;
   onDismiss: () => void;
   onPlayAgain: () => void;
+  onEndGameForAll?: () => void;
 }
 
 export function WinnerModal({
@@ -16,6 +17,7 @@ export function WinnerModal({
   isHost,
   onDismiss,
   onPlayAgain,
+  onEndGameForAll,
 }: WinnerModalProps) {
   const isFinished = roomState.phase === 'FINISHED';
   const showModal = winner !== null || isFinished;
@@ -63,11 +65,25 @@ export function WinnerModal({
             </h2>
             {winner && (
               <p className="mt-2 text-sm theme-text-soft">
-                Verified on call{' '}
-                <span className="font-mono font-bold theme-accent-text tabular-nums">
-                  #{winner.callCountAtWin}
-                </span>{' '}
-                against the room&apos;s called numbers.
+                {roomState.mode === 'SNAKES_LADDERS' ||
+                roomState.mode === 'LUDO' ||
+                roomState.mode === 'CANDY_LAND' ? (
+                  <>
+                    Won in{' '}
+                    <span className="font-mono font-bold theme-accent-text tabular-nums">
+                      {winner.callCountAtWin}
+                    </span>{' '}
+                    {winner.callCountAtWin === 1 ? 'move' : 'moves'}.
+                  </>
+                ) : (
+                  <>
+                    Verified on call{' '}
+                    <span className="font-mono font-bold theme-accent-text tabular-nums">
+                      #{winner.callCountAtWin}
+                    </span>{' '}
+                    against the room&apos;s called numbers.
+                  </>
+                )}
               </p>
             )}
 
@@ -107,18 +123,30 @@ export function WinnerModal({
               )}
 
               {isHost ? (
-                <button
-                  type="button"
-                  onClick={onPlayAgain}
-                  className="theme-cta flex flex-1 min-h-[48px] items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-bold hover:brightness-105"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>Play Again</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={onPlayAgain}
+                    className="theme-cta flex flex-1 min-h-[48px] items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-bold hover:brightness-105"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    <span>Play Again</span>
+                  </button>
+                  {onEndGameForAll && (
+                    <button
+                      type="button"
+                      onClick={onEndGameForAll}
+                      className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-sm font-bold text-rose-500 transition-colors hover:bg-rose-500/25"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>End Game</span>
+                    </button>
+                  )}
+                </>
               ) : (
                 isFinished && (
-                  <div className="theme-panel w-full rounded-2xl py-3 text-xs font-medium theme-text-muted">
-                    Waiting for Host to start the next round…
+                  <div className="theme-panel w-full rounded-2xl px-3 py-3 text-xs font-medium theme-text-muted">
+                    Waiting for Host to start the next round or end the game…
                   </div>
                 )
               )}

@@ -22,7 +22,7 @@ export function useOnlineStatus() {
   return isOnline;
 }
 
-export function OfflineIndicator() {
+export function OfflineIndicator({ liftAboveDock = false }: { liftAboveDock?: boolean }) {
   const isOnline = useOnlineStatus();
 
   if (isOnline) return null;
@@ -30,10 +30,12 @@ export function OfflineIndicator() {
   return (
     <div
       role="status"
-      className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/95 px-3 py-2 text-xs font-bold text-slate-950 shadow-lg backdrop-blur-md"
+      className={`fixed left-4 z-50 flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/95 px-3 py-2 text-xs font-bold text-slate-950 shadow-lg backdrop-blur-md ${
+        liftAboveDock ? 'bottom-24' : 'bottom-4'
+      }`}
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0" />
-      <span>Offline — Paper Game Ticket works offline</span>
+      <span>Offline — Pass &amp; Play &amp; Ticket mode ready</span>
     </div>
   );
 }

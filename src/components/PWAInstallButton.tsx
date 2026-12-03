@@ -11,7 +11,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
   isColoredDarkHeader?: boolean;
-  variant?: 'header' | 'banner';
+  variant?: 'header' | 'banner' | 'dock';
 }
 
 export function PWAInstallButton({
@@ -27,7 +27,7 @@ export function PWAInstallButton({
     return null;
   }
 
-  // Show in header when native prompt is ready OR on mobile browsers (iOS / Android)
+  // Show in header/dock when native prompt is ready OR on mobile browsers (iOS / Android)
   const shouldShowButton = isInstallable || isIOS || isMobileBrowser;
   if (!shouldShowButton) {
     return null;
@@ -71,7 +71,7 @@ export function PWAInstallButton({
         </h2>
         <p className="mt-1.5 text-xs leading-relaxed theme-text-muted">
           Install LuckyTap on your phone so it opens full-screen like a real
-          app—even offline for Paper Game Tickets.
+          app—even offline for Pass &amp; Play boards and Paper Tickets.
         </p>
 
         {isIOS ? (
@@ -158,6 +158,23 @@ export function PWAInstallButton({
             </button>
           </div>
         </div>
+        {guideModal}
+      </>
+    );
+  }
+
+  if (variant === 'dock') {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={handleAction}
+          aria-label="Add LuckyTap to your home screen"
+          className="apple-dock-tab inline-flex min-h-[50px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-[20px] px-3 py-1.5 text-[10px] font-semibold whitespace-nowrap shrink-0 hover:bg-white/10"
+        >
+          <Download className="h-[18px] w-[18px] theme-accent-text shrink-0" />
+          <span>Add App</span>
+        </button>
         {guideModal}
       </>
     );

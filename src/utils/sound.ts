@@ -342,6 +342,84 @@ class SoundEngine {
       }
     }
   }
+
+  playDiceRoll() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const wave: OscillatorType =
+      this.effectiveTheme === 'mario'
+        ? 'square'
+        : this.effectiveTheme === 'street-fighter'
+        ? 'sawtooth'
+        : 'triangle';
+    [340, 470, 590].forEach((f, i) =>
+      this.playTone(ctx, {
+        type: wave,
+        freq: f,
+        startOffset: i * 0.04,
+        duration: 0.055,
+        gainValue: 0.055,
+      })
+    );
+  }
+
+  playLadderClimb() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const wave: OscillatorType =
+      this.effectiveTheme === 'mario'
+        ? 'square'
+        : this.effectiveTheme === 'hello-kitty'
+        ? 'sine'
+        : 'triangle';
+    [440, 554.37, 659.25, 880].forEach((f, i) =>
+      this.playTone(ctx, {
+        type: wave,
+        freq: f,
+        startOffset: i * 0.055,
+        duration: 0.14,
+        gainValue: 0.075,
+      })
+    );
+  }
+
+  playSnakeSlide() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const wave: OscillatorType =
+      this.effectiveTheme === 'mario' || this.effectiveTheme === 'street-fighter'
+        ? 'sawtooth'
+        : 'triangle';
+    this.playTone(ctx, {
+      type: wave,
+      freq: 620,
+      endFreq: 165,
+      duration: 0.34,
+      gainValue: 0.08,
+      ramp: 'exp',
+    });
+  }
+
+  playCapture() {
+    const ctx = this.getContext();
+    if (!ctx) return;
+    const wave: OscillatorType =
+      this.effectiveTheme === 'street-fighter' ? 'sawtooth' : 'square';
+    this.playTone(ctx, {
+      type: wave,
+      freq: 280,
+      endFreq: 560,
+      duration: 0.08,
+      gainValue: 0.065,
+    });
+    this.playTone(ctx, {
+      type: wave,
+      freq: 720,
+      startOffset: 0.07,
+      duration: 0.14,
+      gainValue: 0.07,
+    });
+  }
 }
 
 export const soundEngine = new SoundEngine();

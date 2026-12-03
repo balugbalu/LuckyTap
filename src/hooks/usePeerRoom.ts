@@ -3,6 +3,7 @@ import Peer, { DataConnection } from 'peerjs';
 import confetti from 'canvas-confetti';
 import {
   ClientMessage,
+  CoinIconPackId,
   ConnectionPhase,
   DEFAULT_HOUSIE_PRIZE_LIMITS,
   GameMode,
@@ -17,6 +18,7 @@ import {
   PublicRoomState,
   RoomPrivacy,
   SharedThemePayload,
+  SnakesLaddersDifficulty,
   WinnerRecord,
 } from '../types/game';
 import {
@@ -25,8 +27,10 @@ import {
   isValidHexColor,
 } from '../types/theme';
 import {
+  cryptoRandomInt,
   drawCryptoRandomNumber,
   generateAccessKey,
+  generateRoomGuid,
   generateRoomId,
   generateTicketForMode,
   getTicketNumbers,
@@ -34,18 +38,47 @@ import {
   toPeerId,
   verifyWinClaim,
 } from '../utils/tickets';
+import {
+  CANDY_LAND_LANDMARKS,
+  CANDY_LAND_LICORICE_TILES,
+  CANDY_LAND_SHORTCUTS,
+  CANDY_LAND_TOTAL_TILES,
+  LUDO_SAFE_TRACK_INDICES,
+  SNAKES_LADDERS_CONFIGS,
+  createInitialCandyLandState,
+  createInitialLudoState,
+  createInitialSnakesLaddersState,
+  drawRandomCandyCard,
+  findNextCandyColorTile,
+  getLudoGlobalTrackIndex,
+  getValidLudoTokenIndices,
+} from '../utils/boardGames';
+import {
+  getSavedCoinPack,
+  isValidCoinPackId,
+  saveCoinPack,
+} from '../utils/coinPacks';
 import { soundEngine } from '../utils/sound';
+
+function isTicketMode(mode: GameMode): boolean {
+  return mode === 'BINGO_25' || mode === 'HOUSIE_99';
+}
 
 const PEER_CONFIG = {
   debug: 0,
+  pingInterval: 5000,
   config: {
+    iceCandidatePoolSize: 4,
     iceServers: [
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
       { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
     ],
   },
 };
+
+export type SignalingStatus = 'connected' | 'reconnecting' | 'offline';
 
 export interface ToastItem {
   id: string;
@@ -83,6 +116,7 @@ export function usePeerRoom() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [latestWinnerBanner, setLatestWinnerBanner] = useState<WinnerRecord | null>(null);
   const [sharedRoomThemes, setSharedRoomThemes] = useState<SharedThemePayload[]>([]);
+  const [signalingStatus, setSignalingStatus] = useState<SignalingStatus>('connected');
 
   // Refs for authoritative Host operations
   const peerRef = useRef<Peer | null>(null);
@@ -96,8 +130,21 @@ export function usePeerRoom() {
   const prevWinnersCountRef = useRef<number>(0);
   const prevCallCountRef = useRef<number>(0);
   const prevTurnPlayerRef = useRef<string | null>(null);
+  const prevBoardCueKeyRef = useRef<string>('');
   const clientTokenRef = useRef<string>(getOrCreateClientToken());
   const pendingPickedDaubRef = useRef<Set<number>>(new Set());
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectAttemptsRef = useRef<number>(0);
+  const intentionalLeaveRef = useRef<boolean>(false);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const lastJoinParamsRef = useRef<{
+    displayName: string;
+    roomId: string;
+    roomGuid?: string;
+    accessKey?: string;
+    coinPack?: CoinIconPackId;
+  } | null>(null);
+  const clientReconnectAttemptedRef = useRef<boolean>(false);
 
   const pushToast = useCallback(
     (message: string, variant: 'info' | 'success' | 'error' = 'info') => {
@@ -151,7 +198,41 @@ export function usePeerRoom() {
     });
   }, []);
 
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(() => {
+    if (wakeLockRef.current) {
+      try {
+        wakeLockRef.current.release().catch(() => {});
+      } catch {}
+      wakeLockRef.current = null;
+    }
+  }, []);
+
+  const requestWakeLock = useCallback(async () => {
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: {
+          request: (type: 'screen') => Promise<{ release: () => Promise<void> }>;
+        };
+      };
+      if (nav.wakeLock && !wakeLockRef.current) {
+        wakeLockRef.current = await nav.wakeLock.request('screen');
+      }
+    } catch {
+      // WakeLock not supported or denied (safe to ignore)
+    }
+  }, []);
+
   const destroyPeer = useCallback(() => {
+    clearReconnectTimer();
+    reconnectAttemptsRef.current = 0;
+
     if (hostConnRef.current) {
       try {
         hostConnRef.current.close();
@@ -173,9 +254,13 @@ export function usePeerRoom() {
       } catch {}
       peerRef.current = null;
     }
-  }, []);
+  }, [clearReconnectTimer]);
 
   const leaveRoom = useCallback(() => {
+    intentionalLeaveRef.current = true;
+    lastJoinParamsRef.current = null;
+    clientReconnectAttemptedRef.current = false;
+    releaseWakeLock();
     destroyPeer();
     isHostRef.current = false;
     stateRef.current = null;
@@ -183,6 +268,7 @@ export function usePeerRoom() {
     prevWinnersCountRef.current = 0;
     prevCallCountRef.current = 0;
     prevTurnPlayerRef.current = null;
+    prevBoardCueKeyRef.current = '';
     setRoomState(null);
     setMyPlayerId(null);
     setMyTicket(null);
@@ -193,36 +279,91 @@ export function usePeerRoom() {
     setErrorMessage(null);
     setLatestWinnerBanner(null);
     setSharedRoomThemes([]);
+    setSignalingStatus('connected');
     setConnectionPhase('IDLE');
 
-    // Clean ?room= param from URL without reloading
+    // Clean ?room= and ?guid= params from URL without reloading
     try {
       const url = new URL(window.location.href);
+      let changed = false;
       if (url.searchParams.has('room')) {
         url.searchParams.delete('room');
+        changed = true;
+      }
+      if (url.searchParams.has('guid')) {
+        url.searchParams.delete('guid');
+        changed = true;
+      }
+      if (changed) {
         window.history.replaceState({}, '', url.toString());
       }
     } catch {}
-  }, [destroyPeer]);
+  }, [destroyPeer, releaseWakeLock]);
 
   useEffect(() => {
     return () => {
+      releaseWakeLock();
       destroyPeer();
     };
-  }, [destroyPeer]);
+  }, [destroyPeer, releaseWakeLock]);
 
   // Trigger audio cues & winner confetti when synced state changes
   useEffect(() => {
     if (!roomState) return;
 
-    if (roomState.calledNumbers.length > prevCallCountRef.current) {
+    if (
+      isTicketMode(roomState.mode) &&
+      roomState.calledNumbers.length > prevCallCountRef.current
+    ) {
       soundEngine.playCall();
     }
     prevCallCountRef.current = roomState.calledNumbers.length;
 
+    if (roomState.phase === 'PLAYING' && roomState.mode === 'SNAKES_LADDERS' && roomState.snakesLaddersState) {
+      const sl = roomState.snakesLaddersState;
+      const cueKey = `SL-${roomState.roundNumber}-${roomState.turnIndex}-${sl.lastActorId}-${sl.lastDice}-${sl.lastEventKind}`;
+      if (roomState.turnIndex > 0 && cueKey !== prevBoardCueKeyRef.current) {
+        prevBoardCueKeyRef.current = cueKey;
+        soundEngine.playDiceRoll();
+        if (sl.lastEventKind === 'LADDER') {
+          setTimeout(() => soundEngine.playLadderClimb(), 180);
+        } else if (sl.lastEventKind === 'SNAKE') {
+          setTimeout(() => soundEngine.playSnakeSlide(), 180);
+        }
+      }
+    } else if (roomState.phase === 'PLAYING' && roomState.mode === 'LUDO' && roomState.ludoState) {
+      const ld = roomState.ludoState;
+      const cueKey = `LD-${roomState.roundNumber}-${roomState.turnIndex}-${ld.lastActorId}-${ld.lastDice}-${ld.lastEventKind}`;
+      if (roomState.turnIndex > 0 && cueKey !== prevBoardCueKeyRef.current) {
+        prevBoardCueKeyRef.current = cueKey;
+        if (ld.lastEventKind === 'CAPTURE') {
+          soundEngine.playCapture();
+        } else if (ld.lastEventKind === 'HOME') {
+          soundEngine.playLadderClimb();
+        } else if (ld.lastEventKind === 'DEPLOY' || ld.lastEventKind === 'MOVE') {
+          soundEngine.playDaub();
+        } else if (ld.lastEventKind === 'ROLL' || ld.lastEventKind === 'PASS') {
+          soundEngine.playDiceRoll();
+        }
+      }
+    } else if (roomState.phase === 'PLAYING' && roomState.mode === 'CANDY_LAND' && roomState.candyLandState) {
+      const cl = roomState.candyLandState;
+      const cueKey = `CL-${roomState.roundNumber}-${roomState.turnIndex}-${cl.lastCard?.id ?? ''}-${cl.lastEventKind}`;
+      if (roomState.turnIndex > 0 && cueKey !== prevBoardCueKeyRef.current) {
+        prevBoardCueKeyRef.current = cueKey;
+        if (cl.lastEventKind === 'SHORTCUT' || cl.lastEventKind === 'LANDMARK') {
+          soundEngine.playLadderClimb();
+        } else if (cl.lastEventKind === 'LICORICE' || cl.lastEventKind === 'SKIP') {
+          soundEngine.playSnakeSlide();
+        } else {
+          soundEngine.playDaub();
+        }
+      }
+    }
+
     if (
       roomState.phase === 'PLAYING' &&
-      roomState.mode === 'BINGO_25' &&
+      roomState.mode !== 'HOUSIE_99' &&
       roomState.activeTurnPlayerId === myPlayerId &&
       prevTurnPlayerRef.current !== myPlayerId
     ) {
@@ -282,7 +423,7 @@ export function usePeerRoom() {
   // Sync local daub count to Host so player roster reflects live progress
   const lastSentDaubCountRef = useRef<number>(0);
   useEffect(() => {
-    if (!roomState || !myPlayerId || roomState.phase === 'LOBBY') {
+    if (!roomState || !myPlayerId || roomState.phase === 'LOBBY' || !isTicketMode(roomState.mode)) {
       lastSentDaubCountRef.current = 0;
       return;
     }
@@ -521,6 +662,508 @@ export function usePeerRoom() {
     [pushToast]
   );
 
+  const getNextConnectedPlayerId = useCallback(
+    (players: PlayerInfo[], currentId: string | null): string | null => {
+      const connected = players.filter((p) => p.connected);
+      if (connected.length === 0) return null;
+      const idx = connected.findIndex((p) => p.id === currentId);
+      return idx >= 0
+        ? connected[(idx + 1) % connected.length].id
+        : connected[0].id;
+    },
+    []
+  );
+
+  const hostHandleRollBoardDice = useCallback(
+    (actorPlayerId: string) => {
+      const cur = stateRef.current;
+      if (!cur || cur.phase !== 'PLAYING' || cur.activeTurnPlayerId !== actorPlayerId) {
+        return;
+      }
+      const actor = cur.players.find((p) => p.id === actorPlayerId);
+      if (!actor) return;
+
+      const dice = cryptoRandomInt(1, 6);
+
+      if (cur.mode === 'SNAKES_LADDERS') {
+        const sl = cur.snakesLaddersState;
+        if (!sl) return;
+        const diffCfg =
+          SNAKES_LADDERS_CONFIGS[sl.difficulty ?? 'EASY'] ??
+          SNAKES_LADDERS_CONFIGS.EASY;
+        const maxTile = sl.maxTile || diffCfg.maxTile;
+        const currentPos = sl.positions[actorPlayerId] ?? 0;
+
+        if (dice === 6 && sl.consecutiveSixes >= 2) {
+          const nextTurnId = getNextConnectedPlayerId(cur.players, actorPlayerId);
+          broadcastState({
+            ...cur,
+            turnIndex: cur.turnIndex + 1,
+            activeTurnPlayerId: nextTurnId,
+            snakesLaddersState: {
+              ...sl,
+              lastDice: 6,
+              lastActorId: actorPlayerId,
+              lastEventKind: 'BOUNCE',
+              lastEventText: `${actor.name} rolled a 3rd 6 in a row — turn passed!`,
+              consecutiveSixes: 0,
+            },
+          });
+          return;
+        }
+
+        const candidatePos = currentPos + dice;
+        if (candidatePos > maxTile) {
+          const nextTurnId = getNextConnectedPlayerId(cur.players, actorPlayerId);
+          broadcastState({
+            ...cur,
+            turnIndex: cur.turnIndex + 1,
+            activeTurnPlayerId: nextTurnId,
+            snakesLaddersState: {
+              ...sl,
+              lastDice: dice,
+              lastActorId: actorPlayerId,
+              lastEventKind: 'BOUNCE',
+              lastEventText: `${actor.name} rolled ${dice} — needs exact ${maxTile - currentPos} to finish.`,
+              consecutiveSixes: 0,
+            },
+          });
+          return;
+        }
+
+        const ladder = diffCfg.ladders.find((l) => l.from === candidatePos);
+        const snake = diffCfg.snakes.find((s) => s.from === candidatePos);
+
+        let finalPos = candidatePos;
+        let eventKind: NonNullable<PublicRoomState['snakesLaddersState']>['lastEventKind'] = 'ROLL';
+        let eventText = `${actor.name} rolled ${dice} → Tile ${candidatePos}${dice === 6 && candidatePos < maxTile ? ' (Bonus roll!)' : ''}`;
+
+        if (ladder) {
+          finalPos = ladder.to;
+          eventKind = 'LADDER';
+          eventText = `${actor.name} rolled ${dice} → climbed ladder ${candidatePos} to ${finalPos}!${finalPos < maxTile ? ' (Extra turn!)' : ''}`;
+        } else if (snake) {
+          finalPos = snake.to;
+          eventKind = 'SNAKE';
+          eventText = `${actor.name} rolled ${dice} → slid down snake ${candidatePos} to ${finalPos}!`;
+        } else if (candidatePos === maxTile) {
+          eventKind = 'WIN';
+          eventText = `${actor.name} rolled ${dice} and reached Tile ${maxTile}!`;
+        }
+
+        const nextPositions = { ...sl.positions, [actorPlayerId]: finalPos };
+        const nextPlayers = cur.players.map((p) =>
+          p.id === actorPlayerId ? { ...p, daubCount: finalPos } : p
+        );
+
+        if (finalPos === maxTile) {
+          const record: WinnerRecord = {
+            id: `${Date.now()}-${actorPlayerId}-SL`,
+            playerId: actorPlayerId,
+            playerName: actor.name,
+            pattern: 'SNAKES_LADDERS_WIN',
+            patternLabel: `Reached Tile ${maxTile}`,
+            claimedAt: Date.now(),
+            callCountAtWin: cur.turnIndex + 1,
+          };
+          broadcastState({
+            ...cur,
+            phase: 'FINISHED',
+            turnIndex: cur.turnIndex + 1,
+            activeTurnPlayerId: null,
+            players: nextPlayers,
+            winners: [...cur.winners, record],
+            snakesLaddersState: {
+              ...sl,
+              positions: nextPositions,
+              lastDice: dice,
+              lastActorId: actorPlayerId,
+              lastEventKind: 'WIN',
+              lastEventText: eventText,
+              consecutiveSixes: 0,
+            },
+          });
+          return;
+        }
+
+        const bonusRoll = dice === 6 || Boolean(ladder);
+        const nextTurnId = bonusRoll
+          ? actorPlayerId
+          : getNextConnectedPlayerId(cur.players, actorPlayerId);
+
+        broadcastState({
+          ...cur,
+          turnIndex: cur.turnIndex + 1,
+          activeTurnPlayerId: nextTurnId,
+          players: nextPlayers,
+          snakesLaddersState: {
+            ...sl,
+            positions: nextPositions,
+            lastDice: dice,
+            lastActorId: actorPlayerId,
+            lastEventKind: eventKind,
+            lastEventText: eventText,
+            consecutiveSixes: dice === 6 ? sl.consecutiveSixes + 1 : 0,
+          },
+        });
+        return;
+      }
+
+      if (cur.mode === 'LUDO') {
+        const ludo = cur.ludoState;
+        if (!ludo || ludo.pendingRoll !== null) return;
+
+        if (dice === 6 && ludo.consecutiveSixes >= 2) {
+          const nextTurnId = getNextConnectedPlayerId(cur.players, actorPlayerId);
+          broadcastState({
+            ...cur,
+            turnIndex: cur.turnIndex + 1,
+            activeTurnPlayerId: nextTurnId,
+            ludoState: {
+              ...ludo,
+              lastDice: 6,
+              pendingRoll: null,
+              consecutiveSixes: 0,
+              lastActorId: actorPlayerId,
+              lastEventKind: 'PASS',
+              lastEventText: `${actor.name} rolled three 6s in a row — turn passed!`,
+            },
+          });
+          return;
+        }
+
+        const myTokens = ludo.tokens[actorPlayerId] ?? [-1, -1, -1, -1];
+        const validMoves = getValidLudoTokenIndices(myTokens, dice);
+
+        if (validMoves.length === 0) {
+          const nextTurnId = getNextConnectedPlayerId(cur.players, actorPlayerId);
+          broadcastState({
+            ...cur,
+            turnIndex: cur.turnIndex + 1,
+            activeTurnPlayerId: nextTurnId,
+            ludoState: {
+              ...ludo,
+              lastDice: dice,
+              pendingRoll: null,
+              consecutiveSixes: 0,
+              lastActorId: actorPlayerId,
+              lastEventKind: 'PASS',
+              lastEventText: `${actor.name} rolled ${dice} — no valid moves, turn passed.`,
+            },
+          });
+          return;
+        }
+
+        broadcastState({
+          ...cur,
+          turnIndex: cur.turnIndex + 1,
+          ludoState: {
+            ...ludo,
+            lastDice: dice,
+            pendingRoll: dice,
+            consecutiveSixes: dice === 6 ? ludo.consecutiveSixes + 1 : 0,
+            lastActorId: actorPlayerId,
+            lastEventKind: 'ROLL',
+            lastEventText: `${actor.name} rolled ${dice} — pick a highlighted token to move!`,
+          },
+        });
+      }
+    },
+    [broadcastState, getNextConnectedPlayerId]
+  );
+
+  const hostHandleMoveLudoToken = useCallback(
+    (actorPlayerId: string, tokenIndex: number) => {
+      const cur = stateRef.current;
+      if (
+        !cur ||
+        cur.phase !== 'PLAYING' ||
+        cur.mode !== 'LUDO' ||
+        cur.activeTurnPlayerId !== actorPlayerId
+      ) {
+        return;
+      }
+      const ludo = cur.ludoState;
+      if (!ludo || ludo.pendingRoll === null) return;
+      const actor = cur.players.find((p) => p.id === actorPlayerId);
+      if (!actor) return;
+
+      const roll = ludo.pendingRoll;
+      const myTokens = ludo.tokens[actorPlayerId] ?? [-1, -1, -1, -1];
+      const valid = getValidLudoTokenIndices(myTokens, roll);
+      if (!valid.includes(tokenIndex)) return;
+
+      const oldPos = myTokens[tokenIndex];
+      const newPos = oldPos === -1 ? 0 : oldPos + roll;
+
+      const nextTokensMap: Record<string, [number, number, number, number]> = {
+        ...ludo.tokens,
+      };
+      const nextMyTokens: [number, number, number, number] = [...myTokens] as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      nextMyTokens[tokenIndex] = newPos;
+      nextTokensMap[actorPlayerId] = nextMyTokens;
+
+      const capturedNames: string[] = [];
+      if (newPos >= 0 && newPos <= 50) {
+        const mySeat = ludo.seatByPlayerId[actorPlayerId] ?? 0;
+        const myGlobalIdx = getLudoGlobalTrackIndex(mySeat, newPos);
+        if (myGlobalIdx !== null && !LUDO_SAFE_TRACK_INDICES.has(myGlobalIdx)) {
+          for (const other of cur.players) {
+            if (other.id === actorPlayerId) continue;
+            const otherSeat = ludo.seatByPlayerId[other.id] ?? 0;
+            const otherTokens = nextTokensMap[other.id] ?? [-1, -1, -1, -1];
+            let changed = false;
+            const updatedOther: [number, number, number, number] = [
+              ...otherTokens,
+            ] as [number, number, number, number];
+            for (let t = 0; t < 4; t++) {
+              const op = updatedOther[t];
+              if (
+                op >= 0 &&
+                op <= 50 &&
+                getLudoGlobalTrackIndex(otherSeat, op) === myGlobalIdx
+              ) {
+                updatedOther[t] = -1;
+                changed = true;
+                capturedNames.push(other.name);
+              }
+            }
+            if (changed) {
+              nextTokensMap[other.id] = updatedOther;
+            }
+          }
+        }
+      }
+
+      const captured = capturedNames.length > 0;
+      const reachedHome = newPos === 56;
+      const allHome = nextMyTokens.every((p) => p === 56);
+
+      const nextPlayers = cur.players.map((p) => ({
+        ...p,
+        daubCount: (nextTokensMap[p.id] ?? [-1, -1, -1, -1]).filter(
+          (pos) => pos === 56
+        ).length,
+      }));
+
+      let eventKind: NonNullable<PublicRoomState['ludoState']>['lastEventKind'] = 'MOVE';
+      let eventText = `${actor.name} moved Token #${tokenIndex + 1} by ${roll}${roll === 6 ? ' (Bonus roll!)' : ''}`;
+
+      if (allHome) {
+        eventKind = 'WIN';
+        eventText = `${actor.name} brought all 4 tokens Home and won!`;
+      } else if (captured) {
+        eventKind = 'CAPTURE';
+        eventText = `${actor.name} captured ${capturedNames[0]}'s token! (Bonus roll!)`;
+      } else if (reachedHome) {
+        eventKind = 'HOME';
+        eventText = `${actor.name}'s Token #${tokenIndex + 1} reached Home! (Bonus roll!)`;
+      } else if (oldPos === -1) {
+        eventKind = 'DEPLOY';
+        eventText = `${actor.name} launched Token #${tokenIndex + 1} onto the board${roll === 6 ? ' (Bonus roll!)' : ''}`;
+      }
+
+      if (allHome) {
+        const record: WinnerRecord = {
+          id: `${Date.now()}-${actorPlayerId}-LUDO`,
+          playerId: actorPlayerId,
+          playerName: actor.name,
+          pattern: 'LUDO_WIN',
+          patternLabel: 'All 4 Tokens Home',
+          claimedAt: Date.now(),
+          callCountAtWin: cur.turnIndex + 1,
+        };
+        broadcastState({
+          ...cur,
+          phase: 'FINISHED',
+          turnIndex: cur.turnIndex + 1,
+          activeTurnPlayerId: null,
+          players: nextPlayers,
+          winners: [...cur.winners, record],
+          ludoState: {
+            ...ludo,
+            tokens: nextTokensMap,
+            pendingRoll: null,
+            consecutiveSixes: 0,
+            lastActorId: actorPlayerId,
+            lastEventKind: 'WIN',
+            lastEventText: eventText,
+          },
+        });
+        return;
+      }
+
+      const bonusRoll = roll === 6 || captured || reachedHome;
+      const nextTurnId = bonusRoll
+        ? actorPlayerId
+        : getNextConnectedPlayerId(cur.players, actorPlayerId);
+
+      broadcastState({
+        ...cur,
+        turnIndex: cur.turnIndex + 1,
+        activeTurnPlayerId: nextTurnId,
+        players: nextPlayers,
+        ludoState: {
+          ...ludo,
+          tokens: nextTokensMap,
+          pendingRoll: null,
+          consecutiveSixes: roll === 6 ? ludo.consecutiveSixes : 0,
+          lastActorId: actorPlayerId,
+          lastEventKind: eventKind,
+          lastEventText: eventText,
+        },
+      });
+    },
+    [broadcastState, getNextConnectedPlayerId]
+  );
+
+  const hostHandleDrawCandyCard = useCallback(
+    (actorPlayerId: string) => {
+      const cur = stateRef.current;
+      if (
+        !cur ||
+        cur.phase !== 'PLAYING' ||
+        cur.mode !== 'CANDY_LAND' ||
+        cur.activeTurnPlayerId !== actorPlayerId ||
+        !cur.candyLandState
+      ) {
+        return;
+      }
+      const actor = cur.players.find((p) => p.id === actorPlayerId);
+      if (!actor) return;
+
+      const cl = cur.candyLandState;
+      const currentPos = cl.positions[actorPlayerId] ?? 0;
+      const card = drawRandomCandyCard();
+
+      let targetPos = currentPos;
+      let eventKind: NonNullable<PublicRoomState['candyLandState']>['lastEventKind'] = 'MOVE';
+      let eventText = '';
+
+      if (card.kind === 'SPECIAL' && card.landmark) {
+        const lm = CANDY_LAND_LANDMARKS.find((l) => l.id === card.landmark)!;
+        targetPos = lm.tile;
+        eventKind = 'LANDMARK';
+        eventText = `${actor.name} drew ${card.label} → zoomed to Tile ${targetPos}!`;
+      } else if (card.color) {
+        targetPos = findNextCandyColorTile(
+          currentPos,
+          card.color,
+          card.count ?? 1
+        );
+        eventText = `${actor.name} drew ${card.label} → Tile ${targetPos}!`;
+      }
+
+      const nextSkipMap = { ...cl.skipNextTurn, [actorPlayerId]: false };
+      const shortcut = CANDY_LAND_SHORTCUTS.find((s) => s.from === targetPos);
+      const licoriceName = CANDY_LAND_LICORICE_TILES[targetPos];
+
+      if (shortcut) {
+        targetPos = shortcut.to;
+        eventKind = 'SHORTCUT';
+        eventText = `${actor.name} drew ${card.label} & rode ${shortcut.label} to Tile ${targetPos}!`;
+      } else if (licoriceName) {
+        nextSkipMap[actorPlayerId] = true;
+        eventKind = 'LICORICE';
+        eventText = `${actor.name} drew ${card.label} → stuck in ${licoriceName} (Tile ${targetPos})! Next turn skipped.`;
+      }
+
+      const nextPositions = { ...cl.positions, [actorPlayerId]: targetPos };
+      const nextPlayers = cur.players.map((p) =>
+        p.id === actorPlayerId ? { ...p, daubCount: targetPos } : p
+      );
+
+      if (targetPos >= CANDY_LAND_TOTAL_TILES) {
+        const record: WinnerRecord = {
+          id: `${Date.now()}-${actorPlayerId}-CANDY`,
+          playerId: actorPlayerId,
+          playerName: actor.name,
+          pattern: 'CANDY_LAND_WIN',
+          patternLabel: 'Reached Candy Castle',
+          claimedAt: Date.now(),
+          callCountAtWin: cur.turnIndex + 1,
+        };
+        broadcastState({
+          ...cur,
+          phase: 'FINISHED',
+          turnIndex: cur.turnIndex + 1,
+          activeTurnPlayerId: null,
+          players: nextPlayers,
+          winners: [...cur.winners, record],
+          candyLandState: {
+            ...cl,
+            positions: nextPositions,
+            skipNextTurn: nextSkipMap,
+            lastCard: card,
+            lastActorId: actorPlayerId,
+            lastEventKind: 'WIN',
+            lastEventText: `${actor.name} drew ${card.label} and reached Candy Castle!`,
+          },
+        });
+        return;
+      }
+
+      // Advance to next connected player, skipping anyone stuck in Licorice
+      const connected = cur.players.filter((p) => p.connected);
+      let nextTurnId: string | null = getNextConnectedPlayerId(
+        cur.players,
+        actorPlayerId
+      );
+      const skippedNames: string[] = [];
+      let safety = 0;
+      while (
+        nextTurnId &&
+        nextSkipMap[nextTurnId] &&
+        safety < connected.length
+      ) {
+        const skippedPlayer = connected.find((p) => p.id === nextTurnId);
+        if (skippedPlayer) skippedNames.push(skippedPlayer.name);
+        nextSkipMap[nextTurnId] = false;
+        nextTurnId = getNextConnectedPlayerId(cur.players, nextTurnId);
+        safety++;
+      }
+
+      if (skippedNames.length > 0) {
+        eventText = `${eventText} (${skippedNames.join(', ')} skipped due to Sticky Licorice!)`;
+        if (eventKind === 'MOVE') eventKind = 'SKIP';
+      }
+
+      broadcastState({
+        ...cur,
+        turnIndex: cur.turnIndex + 1,
+        activeTurnPlayerId: nextTurnId,
+        players: nextPlayers,
+        candyLandState: {
+          ...cl,
+          positions: nextPositions,
+          skipNextTurn: nextSkipMap,
+          lastCard: card,
+          lastActorId: actorPlayerId,
+          lastEventKind: eventKind,
+          lastEventText: eventText,
+        },
+      });
+    },
+    [broadcastState, getNextConnectedPlayerId]
+  );
+
+  const hostHandleSetCoinPack = useCallback(
+    (playerId: string, coinPack: CoinIconPackId) => {
+      const cur = stateRef.current;
+      if (!cur || !isValidCoinPackId(coinPack)) return;
+      const nextPlayers = cur.players.map((p) =>
+        p.id === playerId ? { ...p, coinPack } : p
+      );
+      broadcastState({ ...cur, players: nextPlayers });
+    },
+    [broadcastState]
+  );
+
   const setupHostConnectionListeners = useCallback(
     (conn: DataConnection) => {
       let boundPlayerId: string | null = null;
@@ -531,6 +1174,19 @@ export function usePeerRoom() {
         if (!cur) return;
 
         if (msg.type === 'JOIN_REQUEST') {
+          if (
+            msg.expectedGuid &&
+            cur.roomGuid &&
+            msg.expectedGuid.toLowerCase() !== cur.roomGuid.toLowerCase()
+          ) {
+            conn.send({
+              type: 'JOIN_REJECTED',
+              reason: 'This invite link belongs to an expired or different room session.',
+            } satisfies HostMessage);
+            setTimeout(() => conn.close(), 300);
+            return;
+          }
+
           const cleanName = (msg.name || '').trim().slice(0, 24) || 'Player';
           const cfg = MODE_CONFIGS[cur.mode];
 
@@ -547,10 +1203,13 @@ export function usePeerRoom() {
               p.id === existingPlayer.id ? { ...p, name: cleanName, connected: true } : p
             );
             const updatedState = { ...cur, players: nextPlayers };
-            const existingTicket =
-              ticketsByPlayerIdRef.current.get(existingPlayer.id) ??
-              generateTicketForMode(cur.mode);
-            ticketsByPlayerIdRef.current.set(existingPlayer.id, existingTicket);
+            let existingTicket: GameTicket | null = null;
+            if (isTicketMode(cur.mode)) {
+              existingTicket =
+                ticketsByPlayerIdRef.current.get(existingPlayer.id) ??
+                generateTicketForMode(cur.mode);
+              ticketsByPlayerIdRef.current.set(existingPlayer.id, existingTicket);
+            }
 
             conn.send({
               type: 'JOIN_ACCEPTED',
@@ -605,8 +1264,12 @@ export function usePeerRoom() {
             .toString(36)
             .slice(2, 6)}`;
           boundPlayerId = newPlayerId;
-          const ticket = generateTicketForMode(cur.mode);
-          ticketsByPlayerIdRef.current.set(newPlayerId, ticket);
+          const ticket = isTicketMode(cur.mode)
+            ? generateTicketForMode(cur.mode)
+            : null;
+          if (ticket) {
+            ticketsByPlayerIdRef.current.set(newPlayerId, ticket);
+          }
           tokenToPlayerIdRef.current.set(msg.clientToken, newPlayerId);
           clientConnsRef.current.set(newPlayerId, conn);
 
@@ -617,11 +1280,26 @@ export function usePeerRoom() {
             joinedAt: Date.now(),
             connected: true,
             daubCount: 0,
+            coinPack: isValidCoinPackId(msg.coinPack) ? msg.coinPack : 'ROYALTY',
           };
 
+          const nextPlayers = [...cur.players, newPlayer];
+          const slDiff = cur.snakesLaddersDifficulty ?? 'EASY';
           const updatedState: PublicRoomState = {
             ...cur,
-            players: [...cur.players, newPlayer],
+            players: nextPlayers,
+            snakesLaddersState:
+              cur.mode === 'SNAKES_LADDERS'
+                ? createInitialSnakesLaddersState(nextPlayers, slDiff)
+                : cur.snakesLaddersState,
+            ludoState:
+              cur.mode === 'LUDO'
+                ? createInitialLudoState(nextPlayers)
+                : cur.ludoState,
+            candyLandState:
+              cur.mode === 'CANDY_LAND'
+                ? createInitialCandyLandState(nextPlayers)
+                : cur.candyLandState,
           };
 
           conn.send({
@@ -638,19 +1316,28 @@ export function usePeerRoom() {
         if (!boundPlayerId) return;
 
         if (msg.type === 'SHUFFLE_TICKET') {
-          if (cur.phase !== 'LOBBY') return;
+          if (cur.phase !== 'LOBBY' || !isTicketMode(cur.mode)) return;
           if (!isTicketValidForMode(msg.ticket, cur.mode)) return;
           ticketsByPlayerIdRef.current.set(boundPlayerId, msg.ticket);
           conn.send({ type: 'TICKET_UPDATED', ticket: msg.ticket } satisfies HostMessage);
         } else if (msg.type === 'PICK_NUMBER') {
           hostHandlePickOrDraw(msg.number, boundPlayerId);
         } else if (msg.type === 'UPDATE_DAUB_COUNT') {
+          if (!isTicketMode(cur.mode)) return;
           const nextPlayers = cur.players.map((p) =>
             p.id === boundPlayerId ? { ...p, daubCount: msg.daubCount } : p
           );
           broadcastState({ ...cur, players: nextPlayers });
         } else if (msg.type === 'CLAIM_WIN') {
           hostHandleClaimWin(boundPlayerId, msg.pattern, msg.daubedNumbers, conn);
+        } else if (msg.type === 'ROLL_BOARD_DICE') {
+          hostHandleRollBoardDice(boundPlayerId);
+        } else if (msg.type === 'MOVE_LUDO_TOKEN') {
+          hostHandleMoveLudoToken(boundPlayerId, msg.tokenIndex);
+        } else if (msg.type === 'DRAW_CANDY_CARD') {
+          hostHandleDrawCandyCard(boundPlayerId);
+        } else if (msg.type === 'SET_COIN_PACK') {
+          hostHandleSetCoinPack(boundPlayerId, msg.coinPack);
         } else if (msg.type === 'SHARE_THEME') {
           hostHandleShareTheme(boundPlayerId, msg.theme);
         }
@@ -665,7 +1352,23 @@ export function usePeerRoom() {
           const leaving = cur.players.find((p) => p.id === boundPlayerId);
           ticketsByPlayerIdRef.current.delete(boundPlayerId);
           const nextPlayers = cur.players.filter((p) => p.id !== boundPlayerId);
-          broadcastState({ ...cur, players: nextPlayers });
+          const slDiff = cur.snakesLaddersDifficulty ?? 'EASY';
+          broadcastState({
+            ...cur,
+            players: nextPlayers,
+            snakesLaddersState:
+              cur.mode === 'SNAKES_LADDERS'
+                ? createInitialSnakesLaddersState(nextPlayers, slDiff)
+                : cur.snakesLaddersState,
+            ludoState:
+              cur.mode === 'LUDO'
+                ? createInitialLudoState(nextPlayers)
+                : cur.ludoState,
+            candyLandState:
+              cur.mode === 'CANDY_LAND'
+                ? createInitialCandyLandState(nextPlayers)
+                : cur.candyLandState,
+          });
           if (leaving) pushToast(`${leaving.name} left the lobby`, 'info');
         } else {
           const nextPlayers = cur.players.map((p) =>
@@ -673,11 +1376,37 @@ export function usePeerRoom() {
           );
           let nextTurnId = cur.activeTurnPlayerId;
           let nextTurnIdx = cur.turnIndex;
-          if (cur.mode === 'BINGO_25' && cur.activeTurnPlayerId === boundPlayerId) {
+          let nextLudo = cur.ludoState;
+          let nextSL = cur.snakesLaddersState;
+          let nextCandy = cur.candyLandState;
+
+          if (cur.mode !== 'HOUSIE_99' && cur.activeTurnPlayerId === boundPlayerId) {
             const connected = nextPlayers.filter((p) => p.connected);
             if (connected.length > 0) {
               nextTurnIdx = cur.turnIndex + 1;
-              nextTurnId = connected[nextTurnIdx % connected.length].id;
+              nextTurnId = getNextConnectedPlayerId(nextPlayers, boundPlayerId);
+            }
+            if (nextLudo) {
+              nextLudo = {
+                ...nextLudo,
+                pendingRoll: null,
+                consecutiveSixes: 0,
+                lastEventKind: 'PASS',
+                lastEventText: 'Active player disconnected — turn passed.',
+              };
+            }
+            if (nextSL) {
+              nextSL = {
+                ...nextSL,
+                consecutiveSixes: 0,
+              };
+            }
+            if (nextCandy) {
+              nextCandy = {
+                ...nextCandy,
+                lastEventKind: 'SKIP',
+                lastEventText: 'Active player disconnected — turn passed.',
+              };
             }
           }
           broadcastState({
@@ -685,6 +1414,9 @@ export function usePeerRoom() {
             players: nextPlayers,
             activeTurnPlayerId: nextTurnId,
             turnIndex: nextTurnIdx,
+            ludoState: nextLudo,
+            snakesLaddersState: nextSL,
+            candyLandState: nextCandy,
           });
         }
       };
@@ -694,11 +1426,59 @@ export function usePeerRoom() {
     },
     [
       broadcastState,
+      getNextConnectedPlayerId,
       hostHandleClaimWin,
+      hostHandleDrawCandyCard,
+      hostHandleMoveLudoToken,
       hostHandlePickOrDraw,
+      hostHandleRollBoardDice,
+      hostHandleSetCoinPack,
       hostHandleShareTheme,
       pushToast,
     ]
+  );
+
+  const scheduleHostSignalingReconnect = useCallback(
+    (peer: Peer) => {
+      if (
+        intentionalLeaveRef.current ||
+        !isHostRef.current ||
+        stateRef.current === null ||
+        peerRef.current !== peer ||
+        peer.destroyed
+      ) {
+        return;
+      }
+
+      clearReconnectTimer();
+      const attempt = reconnectAttemptsRef.current;
+      if (attempt >= 6) {
+        setSignalingStatus('offline');
+        return;
+      }
+
+      setSignalingStatus('reconnecting');
+      const delay = Math.min(8000, 700 * Math.pow(1.6, attempt));
+      reconnectAttemptsRef.current = attempt + 1;
+
+      reconnectTimerRef.current = setTimeout(() => {
+        if (
+          intentionalLeaveRef.current ||
+          peerRef.current !== peer ||
+          peer.destroyed
+        ) {
+          return;
+        }
+        try {
+          if (peer.disconnected) {
+            peer.reconnect();
+          }
+        } catch {
+          setSignalingStatus('offline');
+        }
+      }, delay);
+    },
+    [clearReconnectTimer]
   );
 
   // Create a Room (Host)
@@ -709,9 +1489,13 @@ export function usePeerRoom() {
       mode: GameMode;
       privacy: RoomPrivacy;
       housiePrizeLimits?: HousiePrizeLimits;
+      snakesLaddersDifficulty?: SnakesLaddersDifficulty;
+      coinPack?: CoinIconPackId;
     }) => {
+      intentionalLeaveRef.current = false;
       destroyPeer();
       setErrorMessage(null);
+      setSignalingStatus('reconnecting');
       setConnectionPhase('CREATING_ROOM');
       isHostRef.current = true;
 
@@ -733,33 +1517,60 @@ export function usePeerRoom() {
         BOTTOM_LINE: clamp(rawLimits.BOTTOM_LINE, 0, 5),
       };
 
+      const slDifficulty: SnakesLaddersDifficulty =
+        params.snakesLaddersDifficulty ?? 'EASY';
+      const chosenCoinPack: CoinIconPackId =
+        params.coinPack && isValidCoinPackId(params.coinPack)
+          ? params.coinPack
+          : getSavedCoinPack();
+      saveCoinPack(chosenCoinPack);
+
+      const roomGuid = generateRoomGuid();
+
       const attemptPeerInit = (attemptsLeft: number) => {
         const roomId = generateRoomId();
         const peer = new Peer(toPeerId(roomId), PEER_CONFIG);
         peerRef.current = peer;
 
         peer.on('open', () => {
+          reconnectAttemptsRef.current = 0;
+          clearReconnectTimer();
+          setSignalingStatus('connected');
+          void requestWakeLock();
+
+          if (stateRef.current !== null) {
+            return;
+          }
+
           const hostPlayerId = 'host-1';
-          const initialTicket = generateTicketForMode(params.mode);
-          ticketsByPlayerIdRef.current.set(hostPlayerId, initialTicket);
+          const initialTicket = isTicketMode(params.mode)
+            ? generateTicketForMode(params.mode)
+            : null;
+          if (initialTicket) {
+            ticketsByPlayerIdRef.current.set(hostPlayerId, initialTicket);
+          }
+
+          const hostPlayers: PlayerInfo[] = [
+            {
+              id: hostPlayerId,
+              name: cleanHostName,
+              isHost: true,
+              joinedAt: Date.now(),
+              connected: true,
+              daubCount: 0,
+              coinPack: chosenCoinPack,
+            },
+          ];
 
           const initialState: PublicRoomState = {
             roomId,
+            roomGuid,
             roomName: cleanRoomName,
             mode: params.mode,
             privacy: params.privacy,
             phase: 'LOBBY',
             hostId: hostPlayerId,
-            players: [
-              {
-                id: hostPlayerId,
-                name: cleanHostName,
-                isHost: true,
-                joinedAt: Date.now(),
-                connected: true,
-                daubCount: 0,
-              },
-            ],
+            players: hostPlayers,
             calledNumbers: [],
             currentNumber: null,
             activeTurnPlayerId: null,
@@ -768,6 +1579,19 @@ export function usePeerRoom() {
             roundNumber: 1,
             autoDrawIntervalSec: 0,
             housiePrizeLimits: sanitizedLimits,
+            snakesLaddersDifficulty: slDifficulty,
+            snakesLaddersState:
+              params.mode === 'SNAKES_LADDERS'
+                ? createInitialSnakesLaddersState(hostPlayers, slDifficulty)
+                : null,
+            ludoState:
+              params.mode === 'LUDO'
+                ? createInitialLudoState(hostPlayers)
+                : null,
+            candyLandState:
+              params.mode === 'CANDY_LAND'
+                ? createInitialCandyLandState(hostPlayers)
+                : null,
           };
 
           stateRef.current = initialState;
@@ -782,14 +1606,35 @@ export function usePeerRoom() {
           setupHostConnectionListeners(conn);
         });
 
+        peer.on('disconnected', () => {
+          scheduleHostSignalingReconnect(peer);
+        });
+
         peer.on('error', (err) => {
-          if (err.type === 'unavailable-id' && attemptsLeft > 0) {
+          if (err.type === 'unavailable-id' && attemptsLeft > 0 && stateRef.current === null) {
             peer.destroy();
             attemptPeerInit(attemptsLeft - 1);
             return;
           }
+
+          if (stateRef.current !== null) {
+            if (
+              err.type === 'network' ||
+              err.type === 'socket-error' ||
+              err.type === 'server-error' ||
+              err.type === 'disconnected'
+            ) {
+              scheduleHostSignalingReconnect(peer);
+            } else {
+              setSignalingStatus('offline');
+            }
+            return;
+          }
+
+          setSignalingStatus('offline');
           setErrorMessage(
-            err.message || 'Could not create the room. Please check your connection and try again.'
+            err.message ||
+              'Could not reach the room server. Check your internet connection and try again.'
           );
           setConnectionPhase('IDLE');
         });
@@ -797,12 +1642,98 @@ export function usePeerRoom() {
 
       attemptPeerInit(4);
     },
-    [destroyPeer, setupHostConnectionListeners]
+    [
+      clearReconnectTimer,
+      destroyPeer,
+      requestWakeLock,
+      scheduleHostSignalingReconnect,
+      setupHostConnectionListeners,
+    ]
   );
+
+  const reconnectHost = useCallback(() => {
+    const cur = stateRef.current;
+    if (!isHostRef.current || !cur) return;
+
+    const existing = peerRef.current;
+    if (existing && !existing.destroyed) {
+      reconnectAttemptsRef.current = 0;
+      setSignalingStatus('reconnecting');
+      try {
+        if (existing.disconnected) {
+          existing.reconnect();
+          return;
+        }
+        if (existing.open) {
+          setSignalingStatus('connected');
+          pushToast('Room server connection is active.', 'success');
+          return;
+        }
+      } catch {
+        // Fall through to recreating the peer with the same roomId
+      }
+    }
+
+    // Recreate Peer with exact same roomId while preserving room state & tickets
+    clearReconnectTimer();
+    reconnectAttemptsRef.current = 0;
+    setSignalingStatus('reconnecting');
+
+    if (existing) {
+      try {
+        existing.destroy();
+      } catch {}
+    }
+
+    const peer = new Peer(toPeerId(cur.roomId), PEER_CONFIG);
+    peerRef.current = peer;
+
+    peer.on('open', () => {
+      reconnectAttemptsRef.current = 0;
+      clearReconnectTimer();
+      setSignalingStatus('connected');
+      void requestWakeLock();
+      pushToast(`Room ${cur.roomId} reconnected! Friends can join again.`, 'success');
+    });
+
+    peer.on('connection', (conn) => {
+      setupHostConnectionListeners(conn);
+    });
+
+    peer.on('disconnected', () => {
+      scheduleHostSignalingReconnect(peer);
+    });
+
+    peer.on('error', (err) => {
+      if (
+        err.type === 'network' ||
+        err.type === 'socket-error' ||
+        err.type === 'server-error' ||
+        err.type === 'disconnected'
+      ) {
+        scheduleHostSignalingReconnect(peer);
+      } else {
+        setSignalingStatus('offline');
+        pushToast('Room server disconnected. Tap Reconnect when back online.', 'error');
+      }
+    });
+  }, [
+    clearReconnectTimer,
+    pushToast,
+    requestWakeLock,
+    scheduleHostSignalingReconnect,
+    setupHostConnectionListeners,
+  ]);
 
   // Join a Room (Client)
   const joinRoom = useCallback(
-    (params: { displayName: string; roomId: string; accessKey?: string }) => {
+    (params: {
+      displayName: string;
+      roomId: string;
+      roomGuid?: string;
+      accessKey?: string;
+      coinPack?: CoinIconPackId;
+    }) => {
       const cleanRoomId = params.roomId.trim().toUpperCase();
       if (cleanRoomId.length !== 6) {
         setErrorMessage('Please enter a valid 6-character Room ID.');
@@ -810,6 +1741,20 @@ export function usePeerRoom() {
       }
 
       const cleanName = params.displayName.trim().slice(0, 24) || 'Player';
+      const cleanGuid = params.roomGuid?.trim() || undefined;
+      const chosenCoinPack: CoinIconPackId =
+        params.coinPack && isValidCoinPackId(params.coinPack)
+          ? params.coinPack
+          : getSavedCoinPack();
+      saveCoinPack(chosenCoinPack);
+      intentionalLeaveRef.current = false;
+      lastJoinParamsRef.current = {
+        displayName: cleanName,
+        roomId: cleanRoomId,
+        roomGuid: cleanGuid,
+        accessKey: params.accessKey?.trim() || undefined,
+        coinPack: chosenCoinPack,
+      };
       setErrorMessage(null);
 
       // If we already have an open connection waiting for an Access Key, reuse it!
@@ -823,38 +1768,63 @@ export function usePeerRoom() {
           type: 'JOIN_REQUEST',
           name: cleanName,
           accessKey: params.accessKey?.trim(),
+          expectedGuid: cleanGuid,
           clientToken: clientTokenRef.current,
+          coinPack: chosenCoinPack,
         } satisfies ClientMessage);
         return;
       }
 
       destroyPeer();
       isHostRef.current = false;
+      setSignalingStatus('reconnecting');
       setConnectionPhase('CONNECTING');
 
       const peer = new Peer(PEER_CONFIG);
       peerRef.current = peer;
 
       const timeoutTimer = setTimeout(() => {
-        if (stateRef.current === null && peerRef.current === peer) {
+        if (peerRef.current === peer && !hostConnRef.current?.open) {
+          setSignalingStatus('offline');
           setErrorMessage(
-            `Could not reach room ${cleanRoomId}. Verify the Room ID and that the Host is online.`
+            `Could not reach room ${cleanRoomId}. Make sure the Host keeps their browser open on screen, or try switching Wi-Fi / mobile data.`
           );
           setConnectionPhase('IDLE');
           destroyPeer();
         }
-      }, 12000);
+      }, 16000);
 
       peer.on('open', () => {
+        setSignalingStatus('connected');
         const conn = peer.connect(toPeerId(cleanRoomId), { reliable: true });
         hostConnRef.current = conn;
+
+        const attachIceListener = () => {
+          const pc = conn.peerConnection;
+          if (!pc) return;
+          pc.addEventListener('iceconnectionstatechange', () => {
+            if (pc.iceConnectionState === 'failed' && stateRef.current === null) {
+              clearTimeout(timeoutTimer);
+              setSignalingStatus('offline');
+              setErrorMessage(
+                'Direct P2P connection was blocked by a Wi-Fi or mobile firewall. Ask the Host to tap Reconnect, or switch networks.'
+              );
+              setConnectionPhase('IDLE');
+              destroyPeer();
+            }
+          });
+        };
+        attachIceListener();
+        setTimeout(attachIceListener, 350);
 
         conn.on('open', () => {
           conn.send({
             type: 'JOIN_REQUEST',
             name: cleanName,
             accessKey: params.accessKey?.trim() || undefined,
+            expectedGuid: cleanGuid,
             clientToken: clientTokenRef.current,
+            coinPack: chosenCoinPack,
           } satisfies ClientMessage);
         });
 
@@ -886,6 +1856,9 @@ export function usePeerRoom() {
 
           if (msg.type === 'JOIN_ACCEPTED') {
             clearTimeout(timeoutTimer);
+            clientReconnectAttemptedRef.current = false;
+            setSignalingStatus('connected');
+            void requestWakeLock();
             stateRef.current = msg.state;
             setMyPlayerId(msg.playerId);
             setMyTicket(msg.ticket);
@@ -934,6 +1907,12 @@ export function usePeerRoom() {
             return;
           }
 
+          if (msg.type === 'ROOM_CLOSED') {
+            pushToast(msg.reason || 'Host ended the game.', 'info');
+            leaveRoom();
+            return;
+          }
+
           if (msg.type === 'TOAST') {
             pushToast(msg.message, msg.variant || 'info');
           }
@@ -941,36 +1920,113 @@ export function usePeerRoom() {
 
         conn.on('close', () => {
           clearTimeout(timeoutTimer);
-          if (stateRef.current !== null) {
-            pushToast('Host disconnected from the room.', 'error');
+          if (intentionalLeaveRef.current || stateRef.current === null) return;
+
+          if (!clientReconnectAttemptedRef.current && lastJoinParamsRef.current) {
+            clientReconnectAttemptedRef.current = true;
+            setSignalingStatus('reconnecting');
+            pushToast('Connection dropped — reconnecting to Host…', 'info');
+            const retryParams = lastJoinParamsRef.current;
+            setTimeout(() => {
+              if (!intentionalLeaveRef.current && stateRef.current !== null) {
+                joinRoom(retryParams);
+              }
+            }, 1200);
+          } else {
+            pushToast('Host disconnected or closed the room.', 'error');
             leaveRoom();
           }
         });
 
         conn.on('error', () => {
           clearTimeout(timeoutTimer);
-          setErrorMessage('Connection to the Host was interrupted.');
-          setConnectionPhase('IDLE');
+          if (stateRef.current === null) {
+            setSignalingStatus('offline');
+            setErrorMessage('Connection to the Host was interrupted.');
+            setConnectionPhase('IDLE');
+          }
         });
+      });
+
+      peer.on('disconnected', () => {
+        if (!intentionalLeaveRef.current && !peer.destroyed) {
+          setSignalingStatus('reconnecting');
+          try {
+            peer.reconnect();
+          } catch {}
+        }
       });
 
       peer.on('error', (err) => {
         clearTimeout(timeoutTimer);
+        if (stateRef.current !== null && !clientReconnectAttemptedRef.current) {
+          setSignalingStatus('reconnecting');
+          return;
+        }
+        setSignalingStatus('offline');
         if (err.type === 'peer-unavailable') {
-          setErrorMessage(`Room "${cleanRoomId}" was not found or Host is offline.`);
+          setErrorMessage(
+            `Room "${cleanRoomId}" is offline. Ask the Host to keep their browser tab open or tap Reconnect.`
+          );
         } else {
           setErrorMessage(err.message || 'Could not connect to the room.');
         }
         setConnectionPhase('IDLE');
       });
     },
-    [connectionPhase, destroyPeer, leaveRoom, pendingAuthInfo, pushToast]
+    [connectionPhase, destroyPeer, leaveRoom, myPlayerId, pendingAuthInfo, pushToast, requestWakeLock]
   );
+
+  // Recover signaling & WakeLock automatically when returning from WhatsApp/background or regaining internet
+  useEffect(() => {
+    const handleRecover = () => {
+      if (document.visibilityState === 'hidden' || intentionalLeaveRef.current) return;
+      if (stateRef.current === null) return;
+
+      void requestWakeLock();
+
+      const peer = peerRef.current;
+      if (isHostRef.current) {
+        if (!peer || peer.destroyed) {
+          reconnectHost();
+        } else if (peer.disconnected) {
+          setSignalingStatus('reconnecting');
+          try {
+            peer.reconnect();
+          } catch {
+            reconnectHost();
+          }
+        }
+      } else {
+        if (peer && peer.disconnected && !peer.destroyed) {
+          setSignalingStatus('reconnecting');
+          try {
+            peer.reconnect();
+          } catch {}
+        }
+        if (
+          (!hostConnRef.current || !hostConnRef.current.open) &&
+          lastJoinParamsRef.current &&
+          !clientReconnectAttemptedRef.current
+        ) {
+          clientReconnectAttemptedRef.current = true;
+          joinRoom(lastJoinParamsRef.current);
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleRecover);
+    window.addEventListener('online', handleRecover);
+    return () => {
+      document.removeEventListener('visibilitychange', handleRecover);
+      window.removeEventListener('online', handleRecover);
+    };
+  }, [joinRoom, reconnectHost, requestWakeLock]);
 
   // Actions available in Room
   const shuffleTicket = useCallback(() => {
     const cur = stateRef.current;
-    if (!cur || cur.phase !== 'LOBBY' || !myPlayerId) return;
+    if (!cur || cur.phase !== 'LOBBY' || !myPlayerId || !isTicketMode(cur.mode)) return;
     const fresh = generateTicketForMode(cur.mode);
     soundEngine.playDaub();
 
@@ -1023,6 +2079,9 @@ export function usePeerRoom() {
     const connected = cur.players.filter((p) => p.connected);
     if (connected.length < cfg.minPlayers) return;
 
+    const resetPlayers = cur.players.map((p) => ({ ...p, daubCount: 0 }));
+    const slDiff = cur.snakesLaddersDifficulty ?? 'EASY';
+
     const nextState: PublicRoomState = {
       ...cur,
       phase: 'PLAYING',
@@ -1030,8 +2089,18 @@ export function usePeerRoom() {
       currentNumber: null,
       winners: [],
       turnIndex: 0,
-      activeTurnPlayerId: cur.mode === 'BINGO_25' ? connected[0].id : null,
-      players: cur.players.map((p) => ({ ...p, daubCount: 0 })),
+      activeTurnPlayerId: cur.mode === 'HOUSIE_99' ? null : connected[0].id,
+      players: resetPlayers,
+      snakesLaddersState:
+        cur.mode === 'SNAKES_LADDERS'
+          ? createInitialSnakesLaddersState(resetPlayers, slDiff)
+          : null,
+      ludoState:
+        cur.mode === 'LUDO' ? createInitialLudoState(resetPlayers) : null,
+      candyLandState:
+        cur.mode === 'CANDY_LAND'
+          ? createInitialCandyLandState(resetPlayers)
+          : null,
     };
     setDaubedNumbers([]);
     broadcastState(nextState);
@@ -1161,8 +2230,14 @@ export function usePeerRoom() {
     if (!isHostRef.current || !cur) return;
 
     const updatedPlayers = cur.players.map((p) => {
-      const freshTicket = generateTicketForMode(cur.mode);
-      ticketsByPlayerIdRef.current.set(p.id, freshTicket);
+      const freshTicket = isTicketMode(cur.mode)
+        ? generateTicketForMode(cur.mode)
+        : null;
+      if (freshTicket) {
+        ticketsByPlayerIdRef.current.set(p.id, freshTicket);
+      } else {
+        ticketsByPlayerIdRef.current.delete(p.id);
+      }
       if (p.id === cur.hostId) {
         setMyTicket(freshTicket);
       } else {
@@ -1180,6 +2255,8 @@ export function usePeerRoom() {
     setDaubedNumbers([]);
     setLatestWinnerBanner(null);
 
+    const slDiff = cur.snakesLaddersDifficulty ?? 'EASY';
+
     broadcastState({
       ...cur,
       phase: 'LOBBY',
@@ -1191,8 +2268,94 @@ export function usePeerRoom() {
       roundNumber: cur.roundNumber + 1,
       autoDrawIntervalSec: 0,
       players: updatedPlayers,
+      snakesLaddersState:
+        cur.mode === 'SNAKES_LADDERS'
+          ? createInitialSnakesLaddersState(updatedPlayers, slDiff)
+          : null,
+      ludoState:
+        cur.mode === 'LUDO' ? createInitialLudoState(updatedPlayers) : null,
+      candyLandState:
+        cur.mode === 'CANDY_LAND'
+          ? createInitialCandyLandState(updatedPlayers)
+          : null,
     });
   }, [broadcastState]);
+
+  const rollBoardDice = useCallback(() => {
+    const cur = stateRef.current;
+    if (!cur || cur.phase !== 'PLAYING' || !myPlayerId) return;
+    if (cur.activeTurnPlayerId !== myPlayerId) return;
+    if (cur.mode !== 'SNAKES_LADDERS' && cur.mode !== 'LUDO') return;
+    if (cur.mode === 'LUDO' && cur.ludoState?.pendingRoll !== null) return;
+
+    if (isHostRef.current) {
+      hostHandleRollBoardDice(myPlayerId);
+    } else if (hostConnRef.current?.open) {
+      hostConnRef.current.send({ type: 'ROLL_BOARD_DICE' } satisfies ClientMessage);
+    }
+  }, [hostHandleRollBoardDice, myPlayerId]);
+
+  const moveLudoToken = useCallback(
+    (tokenIndex: number) => {
+      const cur = stateRef.current;
+      if (
+        !cur ||
+        cur.phase !== 'PLAYING' ||
+        cur.mode !== 'LUDO' ||
+        !myPlayerId ||
+        cur.activeTurnPlayerId !== myPlayerId ||
+        cur.ludoState?.pendingRoll === null
+      ) {
+        return;
+      }
+
+      if (isHostRef.current) {
+        hostHandleMoveLudoToken(myPlayerId, tokenIndex);
+      } else if (hostConnRef.current?.open) {
+        hostConnRef.current.send({
+          type: 'MOVE_LUDO_TOKEN',
+          tokenIndex,
+        } satisfies ClientMessage);
+      }
+    },
+    [hostHandleMoveLudoToken, myPlayerId]
+  );
+
+  const drawCandyCard = useCallback(() => {
+    const cur = stateRef.current;
+    if (
+      !cur ||
+      cur.phase !== 'PLAYING' ||
+      cur.mode !== 'CANDY_LAND' ||
+      !myPlayerId ||
+      cur.activeTurnPlayerId !== myPlayerId
+    ) {
+      return;
+    }
+    if (isHostRef.current) {
+      hostHandleDrawCandyCard(myPlayerId);
+    } else if (hostConnRef.current?.open) {
+      hostConnRef.current.send({ type: 'DRAW_CANDY_CARD' } satisfies ClientMessage);
+    }
+  }, [hostHandleDrawCandyCard, myPlayerId]);
+
+  const updateMyCoinPack = useCallback(
+    (coinPack: CoinIconPackId) => {
+      if (!isValidCoinPackId(coinPack)) return;
+      saveCoinPack(coinPack);
+      const cur = stateRef.current;
+      if (!cur || !myPlayerId) return;
+      if (isHostRef.current) {
+        hostHandleSetCoinPack(myPlayerId, coinPack);
+      } else if (hostConnRef.current?.open) {
+        hostConnRef.current.send({
+          type: 'SET_COIN_PACK',
+          coinPack,
+        } satisfies ClientMessage);
+      }
+    },
+    [hostHandleSetCoinPack, myPlayerId]
+  );
 
   const finishRoundEarly = useCallback(() => {
     const cur = stateRef.current;
@@ -1237,8 +2400,27 @@ export function usePeerRoom() {
     [roomState, myPlayerId]
   );
 
+  const endGameForAll = useCallback(() => {
+    if (!isHostRef.current) return;
+    const msg: HostMessage = {
+      type: 'ROOM_CLOSED',
+      reason: 'Host ended the game and closed the room.',
+    };
+    clientConnsRef.current.forEach((conn) => {
+      if (conn.open) {
+        try {
+          conn.send(msg);
+        } catch {}
+      }
+    });
+    setTimeout(() => {
+      leaveRoom();
+    }, 120);
+  }, [leaveRoom]);
+
   return {
     connectionPhase,
+    signalingStatus,
     roomState,
     myPlayerId,
     isHost,
@@ -1257,6 +2439,8 @@ export function usePeerRoom() {
     createRoom,
     joinRoom,
     leaveRoom,
+    endGameForAll,
+    reconnectHost,
     shuffleTicket,
     updateHousiePrizeLimits,
     startGame,
@@ -1265,6 +2449,10 @@ export function usePeerRoom() {
     setAutoDrawInterval,
     toggleDaubNumber,
     claimWin,
+    rollBoardDice,
+    moveLudoToken,
+    drawCandyCard,
+    updateMyCoinPack,
     playAgain,
     finishRoundEarly,
     shareThemeToRoom,

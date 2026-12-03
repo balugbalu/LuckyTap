@@ -2,28 +2,38 @@ import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { Camera, X, AlertCircle, SwitchCamera } from 'lucide-react';
 
+import { isValidGuid } from '../utils/tickets';
+
 interface QrScannerModalProps {
   open: boolean;
   onClose: () => void;
-  onDetectedRoomId: (roomId: string) => void;
+  onDetectedRoomId: (roomId: string, roomGuid?: string) => void;
 }
 
-function extractRoomIdFromQr(rawText: string): string | null {
+function extractRoomInviteFromQr(
+  rawText: string
+): { roomId: string; roomGuid?: string } | null {
   const trimmed = rawText.trim();
   if (!trimmed) return null;
 
   // 1. Direct 6-character Room ID
   if (/^[A-Za-z0-9]{6}$/.test(trimmed)) {
-    return trimmed.toUpperCase();
+    return { roomId: trimmed.toUpperCase() };
   }
 
-  // 2. Full URL or query string containing ?room=XXXXXX
+  // 2. Full URL or query string containing ?room=XXXXXX&guid=...
   try {
     const parsed = new URL(trimmed, window.location.origin);
     const param = parsed.searchParams.get('room');
+    const guidParam = parsed.searchParams.get('guid');
     if (param) {
       const cleaned = param.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (cleaned.length === 6) return cleaned;
+      if (cleaned.length === 6) {
+        return {
+          roomId: cleaned,
+          roomGuid: guidParam && isValidGuid(guidParam) ? guidParam.trim() : undefined,
+        };
+      }
     }
   } catch {
     // Fall back to regex match
@@ -31,7 +41,14 @@ function extractRoomIdFromQr(rawText: string): string | null {
 
   const match = trimmed.match(/[?&]room=([A-Za-z0-9]{6})/i);
   if (match && match[1]) {
-    return match[1].toUpperCase();
+    const guidMatch = trimmed.match(/[?&]guid=([0-9a-f-]{36})/i);
+    return {
+      roomId: match[1].toUpperCase(),
+      roomGuid:
+        guidMatch && guidMatch[1] && isValidGuid(guidMatch[1])
+          ? guidMatch[1]
+          : undefined,
+    };
   }
 
   return null;
@@ -135,10 +152,10 @@ export function QrScannerModal({
           });
 
           if (decoded && decoded.data) {
-            const foundRoomId = extractRoomIdFromQr(decoded.data);
-            if (foundRoomId) {
+            const invite = extractRoomInviteFromQr(decoded.data);
+            if (invite) {
               stopStream();
-              onDetectedRoomId(foundRoomId);
+              onDetectedRoomId(invite.roomId, invite.roomGuid);
               onClose();
             } else {
               setScanHint(

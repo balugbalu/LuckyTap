@@ -12,6 +12,7 @@ import {
   Play,
   Plus,
   QrCode,
+  RefreshCw,
   Shuffle,
   Trophy,
   Users,
@@ -19,6 +20,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import {
   BingoTicket as BingoTicketType,
+  CoinIconPackId,
   DEFAULT_HOUSIE_PRIZE_LIMITS,
   GameTicket,
   HousiePatternId,
@@ -27,17 +29,34 @@ import {
   MODE_CONFIGS,
   PublicRoomState,
 } from '../types/game';
+import { AppThemeId, CustomThemeConfig } from '../types/theme';
+import {
+  SNAKES_LADDERS_CONFIGS,
+  getBoardThemeSetup,
+} from '../utils/boardGames';
+import { CoinGlyph, getCoinPackDef } from '../utils/coinPacks';
+import { CoinPackPicker } from './CoinPackPicker';
+import { SignalingStatus } from '../hooks/usePeerRoom';
 import { BingoTicket } from './BingoTicket';
 import { HousieTicket } from './HousieTicket';
+import { SnakesLaddersBoard } from './SnakesLaddersBoard';
+import { LudoBoard } from './LudoBoard';
+import { CandyLandBoard } from './CandyLandBoard';
 
 interface LobbyBentoProps {
   roomState: PublicRoomState;
   myPlayerId: string;
   isHost: boolean;
-  myTicket: GameTicket;
+  signalingStatus?: SignalingStatus;
+  onReconnectHost?: () => void;
+  myTicket: GameTicket | null;
   hostAccessKey: string | null;
+  theme: AppThemeId;
+  customTheme: CustomThemeConfig | null;
+  bottomDockVisible?: boolean;
   onShuffleTicket: () => void;
   onUpdateHousiePrizeLimits: (limits: HousiePrizeLimits) => void;
+  onUpdateMyCoinPack?: (coinPack: CoinIconPackId) => void;
   onStartGame: () => void;
 }
 
@@ -78,25 +97,61 @@ const BINGO_CRITERIA_ITEMS = [
   'Full House',
 ];
 
+const LUDO_CRITERIA_ITEMS = [
+  '2–4 Players',
+  'Roll 6 to Launch',
+  'Star & Start = Safe',
+  'Capture Rivals',
+  'All 4 Tokens Home',
+];
+
+const CANDY_CRITERIA_ITEMS = [
+  '2–4 Players',
+  'Color & Double Cards',
+  'Rainbow Shortcuts',
+  'Licorice = Skip Turn',
+  'Reach Candy Castle (64)',
+];
+
 export function LobbyBento({
   roomState,
   myPlayerId,
   isHost,
+  signalingStatus = 'connected',
+  onReconnectHost,
   myTicket,
   hostAccessKey,
+  theme,
+  customTheme,
+  bottomDockVisible = false,
   onShuffleTicket,
   onUpdateHousiePrizeLimits,
+  onUpdateMyCoinPack,
   onStartGame,
 }: LobbyBentoProps) {
-  const [copiedType, setCopiedType] = useState<'CODE' | 'LINK' | 'KEY' | null>(
-    null
-  );
+  const [copiedType, setCopiedType] = useState<
+    'CODE' | 'GUID' | 'LINK' | 'KEY' | null
+  >(null);
   const [showKey, setShowKey] = useState(true);
+  const [coinPackOpen, setCoinPackOpen] = useState(false);
 
+  const boardSetup = getBoardThemeSetup(theme, customTheme);
+  const isBoardMode =
+    roomState.mode === 'SNAKES_LADDERS' ||
+    roomState.mode === 'LUDO' ||
+    roomState.mode === 'CANDY_LAND';
   const cfg = MODE_CONFIGS[roomState.mode];
   const connectedPlayers = roomState.players.filter((p) => p.connected);
   const canStart = connectedPlayers.length >= cfg.minPlayers;
   const playersNeeded = Math.max(0, cfg.minPlayers - connectedPlayers.length);
+  const slDiffCfg =
+    SNAKES_LADDERS_CONFIGS[
+      roomState.snakesLaddersState?.difficulty ??
+        roomState.snakesLaddersDifficulty ??
+        'EASY'
+    ] ?? SNAKES_LADDERS_CONFIGS.EASY;
+  const myPlayer = roomState.players.find((p) => p.id === myPlayerId);
+  const myCoinPack: CoinIconPackId = myPlayer?.coinPack ?? 'ROYALTY';
 
   const limits = roomState.housiePrizeLimits ?? DEFAULT_HOUSIE_PRIZE_LIMITS;
   const totalPrizes =
@@ -110,13 +165,21 @@ export function LobbyBento({
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('room', roomState.roomId);
+      if (roomState.roomGuid) {
+        url.searchParams.set('guid', roomState.roomGuid);
+      }
       return url.toString();
     } catch {
-      return `?room=${roomState.roomId}`;
+      return roomState.roomGuid
+        ? `?room=${roomState.roomId}&guid=${roomState.roomGuid}`
+        : `?room=${roomState.roomId}`;
     }
   })();
 
-  const handleCopy = async (text: string, kind: 'CODE' | 'LINK' | 'KEY') => {
+  const handleCopy = async (
+    text: string,
+    kind: 'CODE' | 'GUID' | 'LINK' | 'KEY'
+  ) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedType(kind);
@@ -140,7 +203,11 @@ export function LobbyBento({
   };
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:py-8 space-y-5">
+    <main
+      className={`mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:py-8 space-y-5 ${
+        bottomDockVisible ? 'pb-28' : ''
+      }`}
+    >
       {/* TOP SECTION ALWAYS: Winning Criteria & Match Start */}
       <section className="glass-surface rounded-3xl p-5 sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -166,6 +233,45 @@ export function LobbyBento({
             {roomState.mode === 'BINGO_25' ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                 {BINGO_CRITERIA_ITEMS.map((item) => (
+                  <div
+                    key={item}
+                    className="theme-panel rounded-2xl px-3 py-2.5 text-xs font-semibold theme-text"
+                  >
+                    {item}
+                  </div>
+                ))}
+              </div>
+            ) : roomState.mode === 'SNAKES_LADDERS' ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                {[
+                  '2–4 Players',
+                  `${slDiffCfg.label} (${slDiffCfg.maxTile} Tiles)`,
+                  'Ladder = Extra Turn',
+                  'Roll 6 = Bonus Roll',
+                  `Exact Roll to ${slDiffCfg.maxTile}`,
+                ].map((item) => (
+                  <div
+                    key={item}
+                    className="theme-panel rounded-2xl px-3 py-2.5 text-xs font-semibold theme-text"
+                  >
+                    {item}
+                  </div>
+                ))}
+              </div>
+            ) : roomState.mode === 'LUDO' ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                {LUDO_CRITERIA_ITEMS.map((item) => (
+                  <div
+                    key={item}
+                    className="theme-panel rounded-2xl px-3 py-2.5 text-xs font-semibold theme-text"
+                  >
+                    {item}
+                  </div>
+                ))}
+              </div>
+            ) : roomState.mode === 'CANDY_LAND' ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                {CANDY_CRITERIA_ITEMS.map((item) => (
                   <div
                     key={item}
                     className="theme-panel rounded-2xl px-3 py-2.5 text-xs font-semibold theme-text"
@@ -363,6 +469,40 @@ export function LobbyBento({
                 </button>
               </div>
 
+              {roomState.roomGuid && (
+                <div
+                  className="mt-3 flex items-center justify-between gap-2 border-t pt-3"
+                  style={{ borderColor: 'var(--panel-border)' }}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium theme-text-muted">
+                      Room GUID
+                    </div>
+                    <div className="font-mono text-[11px] theme-text-soft truncate select-all">
+                      {roomState.roomGuid}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(roomState.roomGuid, 'GUID')}
+                    aria-label="Copy room GUID"
+                    className="theme-input inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold hover:opacity-85"
+                  >
+                    {copiedType === 'GUID' ? (
+                      <>
+                        <Check className="h-3 w-3 theme-accent-text" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Copy GUID</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
               {/* Private Access Key for Host */}
               {roomState.privacy === 'PRIVATE' && isHost && hostAccessKey && (
                 <div
@@ -460,32 +600,94 @@ export function LobbyBento({
                 </>
               )}
             </button>
+            {isHost && signalingStatus !== 'connected' && onReconnectHost && (
+              <div className="theme-secondary-box flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-xs">
+                <span className="font-semibold">
+                  {signalingStatus === 'reconnecting'
+                    ? 'Restoring room connection after switching apps…'
+                    : 'Room server paused while in background.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onReconnectHost}
+                  className="theme-cta inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-bold"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${
+                      signalingStatus === 'reconnecting' ? 'animate-spin' : ''
+                    }`}
+                  />
+                  <span>Reconnect</span>
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
-        {/* Bento Card 2: Your Ticket Preview + Shuffle */}
+        {/* Bento Card 2: Ticket Preview OR Theme-Styled Board Preview */}
         <section className="glass-surface rounded-3xl p-5 sm:p-6 lg:col-span-7">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold theme-text">
-                Your Ticket Preview
+                {isBoardMode
+                  ? `${boardSetup.boardTitle} Preview`
+                  : 'Your Ticket Preview'}
               </h2>
               <p className="mt-0.5 text-xs theme-text-muted">
-                {cfg.ticketDescription}
+                {isBoardMode
+                  ? roomState.mode === 'SNAKES_LADDERS'
+                    ? `${boardSetup.snakesSubtitle} · ${slDiffCfg.label} (${slDiffCfg.gridLabel})`
+                    : roomState.mode === 'CANDY_LAND'
+                    ? boardSetup.candySubtitle
+                    : boardSetup.ludoSubtitle
+                  : cfg.ticketDescription}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onShuffleTicket}
-              className="theme-panel inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all hover:opacity-85 active:scale-[0.98] whitespace-nowrap"
-            >
-              <Shuffle className="h-4 w-4 theme-accent-text" />
-              <span>Shuffle New Ticket</span>
-            </button>
+            {!isBoardMode && (
+              <button
+                type="button"
+                onClick={onShuffleTicket}
+                className="theme-panel inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all hover:opacity-85 active:scale-[0.98] whitespace-nowrap"
+              >
+                <Shuffle className="h-4 w-4 theme-accent-text" />
+                <span>Shuffle New Ticket</span>
+              </button>
+            )}
           </div>
 
           <div className="mt-5">
-            {roomState.mode === 'BINGO_25' ? (
+            {roomState.mode === 'SNAKES_LADDERS' &&
+            roomState.snakesLaddersState ? (
+              <SnakesLaddersBoard
+                players={roomState.players}
+                state={roomState.snakesLaddersState}
+                activeTurnPlayerId={null}
+                myPlayerId={myPlayerId}
+                theme={theme}
+                customTheme={customTheme}
+                previewMode
+              />
+            ) : roomState.mode === 'LUDO' && roomState.ludoState ? (
+              <LudoBoard
+                players={roomState.players}
+                state={roomState.ludoState}
+                activeTurnPlayerId={null}
+                myPlayerId={myPlayerId}
+                theme={theme}
+                customTheme={customTheme}
+                previewMode
+              />
+            ) : roomState.mode === 'CANDY_LAND' && roomState.candyLandState ? (
+              <CandyLandBoard
+                players={roomState.players}
+                state={roomState.candyLandState}
+                activeTurnPlayerId={null}
+                myPlayerId={myPlayerId}
+                theme={theme}
+                customTheme={customTheme}
+                previewMode
+              />
+            ) : roomState.mode === 'BINGO_25' && myTicket ? (
               <BingoTicket
                 ticket={myTicket as BingoTicketType}
                 calledSet={new Set()}
@@ -495,7 +697,7 @@ export function LobbyBento({
                 previewMode
                 onCellTap={() => {}}
               />
-            ) : (
+            ) : myTicket ? (
               <HousieTicket
                 ticket={myTicket as HousieTicketType}
                 calledSet={new Set()}
@@ -505,7 +707,7 @@ export function LobbyBento({
                 previewMode
                 onCellTap={() => {}}
               />
-            )}
+            ) : null}
           </div>
         </section>
 
@@ -518,13 +720,49 @@ export function LobbyBento({
                 Connected Players
               </h2>
             </div>
-            <div className="text-sm font-mono font-semibold theme-text-soft tabular-nums">
-              {connectedPlayers.length} / {cfg.maxPlayers}{' '}
-              <span className="font-sans text-xs font-normal theme-text-muted">
-                (min {cfg.minPlayers})
-              </span>
+            <div className="flex items-center gap-2.5">
+              {isBoardMode && onUpdateMyCoinPack && (
+                <button
+                  type="button"
+                  onClick={() => setCoinPackOpen((v) => !v)}
+                  className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-all ${
+                    coinPackOpen ? 'theme-accent-box' : 'theme-panel hover:opacity-85'
+                  }`}
+                >
+                  <CoinGlyph
+                    packId={myCoinPack}
+                    slotIndex={0}
+                    iconClassName="h-3.5 w-3.5"
+                    textClassName="text-[10px]"
+                    fallbackText="1"
+                  />
+                  <span>
+                    My Coins: {getCoinPackDef(myCoinPack).label}
+                  </span>
+                </button>
+              )}
+              <div className="text-sm font-mono font-semibold theme-text-soft tabular-nums">
+                {connectedPlayers.length} / {cfg.maxPlayers}{' '}
+                <span className="font-sans text-xs font-normal theme-text-muted">
+                  (min {cfg.minPlayers})
+                </span>
+              </div>
             </div>
           </div>
+
+          {isBoardMode && onUpdateMyCoinPack && coinPackOpen && (
+            <div className="theme-panel mt-3 rounded-2xl p-3">
+              <CoinPackPicker
+                value={myCoinPack}
+                onChange={(pack) => {
+                  onUpdateMyCoinPack(pack);
+                  setCoinPackOpen(false);
+                }}
+                compact
+                title="Choose Your Coin Icon Pack"
+              />
+            </div>
+          )}
 
           {/* Capacity progress bar */}
           <div className="theme-panel mt-3 h-2 w-full overflow-hidden rounded-full">
@@ -541,8 +779,20 @@ export function LobbyBento({
           </div>
 
           <ul className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            {roomState.players.map((player) => {
+            {roomState.players.map((player, idx) => {
               const isMe = player.id === myPlayerId;
+              const seatIdx =
+                roomState.mode === 'SNAKES_LADDERS'
+                  ? roomState.snakesLaddersState?.seatByPlayerId[player.id] ?? idx % 4
+                  : roomState.mode === 'LUDO'
+                  ? roomState.ludoState?.seatByPlayerId[player.id] ?? idx % 4
+                  : roomState.mode === 'CANDY_LAND'
+                  ? roomState.candyLandState?.seatByPlayerId[player.id] ?? idx % 4
+                  : null;
+              const seat =
+                seatIdx !== null ? boardSetup.seats[seatIdx % 4] : null;
+              const packLabel = getCoinPackDef(player.coinPack).label;
+
               return (
                 <li
                   key={player.id}
@@ -551,13 +801,32 @@ export function LobbyBento({
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-display text-sm font-bold ${
-                        player.isHost ? 'theme-secondary-box' : 'theme-input'
-                      }`}
-                    >
-                      {player.name.slice(0, 2).toUpperCase()}
-                    </div>
+                    {seat ? (
+                      <div
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 font-display text-xs font-extrabold shadow"
+                        style={{
+                          backgroundColor: seat.fill,
+                          borderColor: seat.border,
+                          color: seat.text,
+                        }}
+                      >
+                        <CoinGlyph
+                          packId={player.coinPack}
+                          slotIndex={seatIdx ?? idx}
+                          iconClassName="h-4 w-4"
+                          textClassName="text-xs"
+                          fallbackText={player.name.slice(0, 2).toUpperCase()}
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-display text-sm font-bold ${
+                          player.isHost ? 'theme-secondary-box' : 'theme-input'
+                        }`}
+                      >
+                        {player.name.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 text-sm font-bold theme-text truncate">
                         <span className="truncate">{player.name}</span>
@@ -567,8 +836,9 @@ export function LobbyBento({
                           </span>
                         )}
                       </div>
-                      <div className="text-xs theme-text-muted">
-                        {player.isHost ? 'Host' : 'Player'} ·{' '}
+                      <div className="text-xs theme-text-muted truncate">
+                        {player.isHost ? 'Host' : 'Player'}
+                        {seat ? ` · ${seat.label} · ${packLabel}` : ''} ·{' '}
                         {player.connected ? 'Connected' : 'Reconnecting'}
                       </div>
                     </div>

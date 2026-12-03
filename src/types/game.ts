@@ -1,6 +1,21 @@
-export type GameMode = 'BINGO_25' | 'HOUSIE_99';
+export type GameMode =
+  | 'BINGO_25'
+  | 'HOUSIE_99'
+  | 'SNAKES_LADDERS'
+  | 'LUDO'
+  | 'CANDY_LAND';
 export type RoomPrivacy = 'PUBLIC' | 'PRIVATE';
 export type RoomPhase = 'LOBBY' | 'PLAYING' | 'FINISHED';
+
+export type SnakesLaddersDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
+
+export type CoinIconPackId =
+  | 'CLASSIC'
+  | 'ROYALTY'
+  | 'COSMOS'
+  | 'TREATS'
+  | 'ARCADE'
+  | 'PETS';
 
 export type BingoPatternId =
   | 'HORIZONTAL_LINE'
@@ -15,12 +30,83 @@ export type HousiePatternId =
   | 'MIDDLE_LINE'
   | 'BOTTOM_LINE'
   | 'FULL_HOUSE';
+export type BoardPatternId =
+  | 'SNAKES_LADDERS_WIN'
+  | 'LUDO_WIN'
+  | 'CANDY_LAND_WIN';
 
-export type PatternId = BingoPatternId | HousiePatternId;
+export type PatternId = BingoPatternId | HousiePatternId | BoardPatternId;
 
 export type BingoTicket = number[][]; // 5x5
 export type HousieTicket = (number | null)[][]; // 3x9
 export type GameTicket = BingoTicket | HousieTicket;
+
+export type BoardSeatColor = 'RED' | 'GREEN' | 'YELLOW' | 'BLUE';
+
+export interface SnakesLaddersState {
+  difficulty: SnakesLaddersDifficulty;
+  maxTile: number; // 100 (Easy), 200 (Medium), 500 (Hard)
+  positions: Record<string, number>; // playerId -> 0..maxTile
+  seatByPlayerId: Record<string, number>; // playerId -> 0..3
+  lastDice: number | null;
+  lastActorId: string | null;
+  lastEventText: string;
+  lastEventKind: 'ROLL' | 'LADDER' | 'SNAKE' | 'BOUNCE' | 'WIN' | 'START';
+  consecutiveSixes: number;
+}
+
+export interface LudoState {
+  // -1 = yard, 0..50 = main track steps from seat start, 51..55 = home stretch, 56 = home finish
+  tokens: Record<string, [number, number, number, number]>;
+  seatByPlayerId: Record<string, number>; // playerId -> 0..3
+  lastDice: number | null;
+  pendingRoll: number | null;
+  consecutiveSixes: number;
+  lastActorId: string | null;
+  lastEventText: string;
+  lastEventKind: 'ROLL' | 'DEPLOY' | 'MOVE' | 'CAPTURE' | 'HOME' | 'PASS' | 'WIN' | 'START';
+}
+
+export type CandyColorId =
+  | 'PINK'
+  | 'ORANGE'
+  | 'YELLOW'
+  | 'GREEN'
+  | 'BLUE'
+  | 'PURPLE';
+
+export type CandyLandmarkId =
+  | 'PEPPERMINT'
+  | 'GUMDROP'
+  | 'LOLLIPOP'
+  | 'ICECREAM'
+  | 'FROSTING';
+
+export interface CandyCard {
+  id: string;
+  kind: 'COLOR' | 'SPECIAL';
+  color?: CandyColorId;
+  count?: 1 | 2;
+  landmark?: CandyLandmarkId;
+  label: string;
+}
+
+export interface CandyLandState {
+  positions: Record<string, number>; // playerId -> 0..64
+  seatByPlayerId: Record<string, number>; // playerId -> 0..3
+  skipNextTurn: Record<string, boolean>; // playerId -> sticky licorice skip flag
+  lastCard: CandyCard | null;
+  lastActorId: string | null;
+  lastEventText: string;
+  lastEventKind:
+    | 'START'
+    | 'MOVE'
+    | 'SHORTCUT'
+    | 'LICORICE'
+    | 'LANDMARK'
+    | 'SKIP'
+    | 'WIN';
+}
 
 export interface PlayerInfo {
   id: string;
@@ -29,6 +115,7 @@ export interface PlayerInfo {
   joinedAt: number;
   connected: boolean;
   daubCount: number;
+  coinPack?: CoinIconPackId;
 }
 
 export interface WinnerRecord {
@@ -59,6 +146,7 @@ export const DEFAULT_HOUSIE_PRIZE_LIMITS: HousiePrizeLimits = {
 
 export interface PublicRoomState {
   roomId: string;
+  roomGuid: string;
   roomName: string;
   mode: GameMode;
   privacy: RoomPrivacy;
@@ -73,6 +161,10 @@ export interface PublicRoomState {
   roundNumber: number;
   autoDrawIntervalSec: number; // 0 = off, used in HOUSIE_99
   housiePrizeLimits: HousiePrizeLimits;
+  snakesLaddersDifficulty?: SnakesLaddersDifficulty;
+  snakesLaddersState?: SnakesLaddersState | null;
+  ludoState?: LudoState | null;
+  candyLandState?: CandyLandState | null;
 }
 
 export interface ModeConfig {
@@ -107,6 +199,40 @@ export const MODE_CONFIGS: Record<GameMode, ModeConfig> = {
     turnRuleDescription: 'Host draws random numbers from 1–99 (with optional timer).',
     ticketDescription: '3×9 classic grid with 15 numbers sorted by column.',
   },
+  SNAKES_LADDERS: {
+    id: 'SNAKES_LADDERS',
+    label: 'Snakes & Ladders · Easy / Med / Hard',
+    shortLabel: 'Snakes & Ladders',
+    maxNumber: 500,
+    minPlayers: 2,
+    maxPlayers: 4,
+    turnRuleDescription:
+      'Roll dice, climb ladders for a bonus turn, dodge snakes, and finish Easy (100), Medium (200), or Hard (500).',
+    ticketDescription:
+      'Selectable 100, 200, or 500 tile themed board styled to your active theme.',
+  },
+  LUDO: {
+    id: 'LUDO',
+    label: 'Ludo · 4-Token Race',
+    shortLabel: 'Ludo',
+    maxNumber: 56,
+    minPlayers: 2,
+    maxPlayers: 4,
+    turnRuleDescription: 'Roll a 6 to launch tokens, capture rivals on unsafe tiles, and bring all 4 home.',
+    ticketDescription: '15×15 classic cross board styled to match your active theme.',
+  },
+  CANDY_LAND: {
+    id: 'CANDY_LAND',
+    label: 'Candy Land · Sweet Path Race',
+    shortLabel: 'Candy Land',
+    maxNumber: 64,
+    minPlayers: 2,
+    maxPlayers: 4,
+    turnRuleDescription:
+      'Draw color or sweet cards to race along the 64-tile path, ride Rainbow shortcuts, and reach Candy Castle.',
+    ticketDescription:
+      '8×8 serpentine sweet path with Rainbow bridges, Licorice traps & landmark cards.',
+  },
 };
 
 export const PATTERN_LABELS: Record<PatternId, string> = {
@@ -120,6 +246,9 @@ export const PATTERN_LABELS: Record<PatternId, string> = {
   MIDDLE_LINE: 'Middle Line',
   BOTTOM_LINE: 'Bottom Line',
   FULL_HOUSE: 'Full House',
+  SNAKES_LADDERS_WIN: 'Reached the Top Tile',
+  LUDO_WIN: 'All 4 Tokens Home',
+  CANDY_LAND_WIN: 'Reached Candy Castle',
 };
 
 export interface SharedThemePayload {
@@ -139,11 +268,22 @@ export interface SharedThemePayload {
 
 // PeerJS Wire Protocol
 export type ClientMessage =
-  | { type: 'JOIN_REQUEST'; name: string; accessKey?: string; clientToken: string }
+  | {
+      type: 'JOIN_REQUEST';
+      name: string;
+      accessKey?: string;
+      expectedGuid?: string;
+      clientToken: string;
+      coinPack?: CoinIconPackId;
+    }
   | { type: 'SHUFFLE_TICKET'; ticket: GameTicket }
   | { type: 'PICK_NUMBER'; number: number }
   | { type: 'UPDATE_DAUB_COUNT'; daubCount: number }
   | { type: 'CLAIM_WIN'; pattern: PatternId; daubedNumbers: number[] }
+  | { type: 'ROLL_BOARD_DICE' }
+  | { type: 'MOVE_LUDO_TOKEN'; tokenIndex: number }
+  | { type: 'DRAW_CANDY_CARD' }
+  | { type: 'SET_COIN_PACK'; coinPack: CoinIconPackId }
   | { type: 'SHARE_THEME'; theme: SharedThemePayload['theme'] };
 
 export type HostMessage =
@@ -151,15 +291,16 @@ export type HostMessage =
       type: 'JOIN_ACCEPTED';
       playerId: string;
       state: PublicRoomState;
-      ticket: GameTicket;
+      ticket: GameTicket | null;
     }
   | { type: 'AUTH_REQUIRED'; roomName: string; mode: GameMode }
   | { type: 'JOIN_REJECTED'; reason: string }
   | { type: 'STATE_SYNC'; state: PublicRoomState }
   | { type: 'TICKET_UPDATED'; ticket: GameTicket }
-  | { type: 'NEW_ROUND_TICKET'; ticket: GameTicket }
+  | { type: 'NEW_ROUND_TICKET'; ticket: GameTicket | null }
   | { type: 'WIN_REJECTED'; reason: string }
   | { type: 'THEME_SHARED'; shared: SharedThemePayload }
+  | { type: 'ROOM_CLOSED'; reason: string }
   | { type: 'TOAST'; message: string; variant?: 'info' | 'success' | 'error' };
 
 export type ConnectionPhase =

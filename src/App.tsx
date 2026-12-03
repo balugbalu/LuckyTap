@@ -3,7 +3,14 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Check, Palette, X } from 'lucide-react';
 import { usePeerRoom } from './hooks/usePeerRoom';
 import { soundEngine } from './utils/sound';
-import { GameMode, GameTicket, MODE_CONFIGS } from './types/game';
+import { isValidGuid } from './utils/tickets';
+import {
+  CoinIconPackId,
+  GameMode,
+  GameTicket,
+  MODE_CONFIGS,
+  SnakesLaddersDifficulty,
+} from './types/game';
 import {
   AppThemeId,
   CustomThemeConfig,
@@ -16,14 +23,41 @@ import {
   THEME_OPTIONS,
   THEME_STORAGE_KEY,
 } from './types/theme';
-import { Header } from './components/Header';
+import { Header, NavPrefs } from './components/Header';
 import { EntryScreen } from './components/EntryScreen';
 import { LobbyBento } from './components/LobbyBento';
 import { GameArena } from './components/GameArena';
-import { SoloTicketArena } from './components/SoloTicketArena';
+import { BoardGameArena } from './components/BoardGameArena';
+import {
+  OfflineBoardArena,
+  OfflineBoardMode,
+} from './components/OfflineBoardArena';
+import {
+  OfflineHousieView,
+  SoloTicketArena,
+} from './components/SoloTicketArena';
 import { WinnerModal } from './components/WinnerModal';
 import { CustomThemeModal } from './components/CustomThemeModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+
+const NAV_PREFS_STORAGE_KEY = 'luckytap_nav_prefs_v2';
+
+function getSavedNavPrefs(): NavPrefs {
+  try {
+    const raw = localStorage.getItem(NAV_PREFS_STORAGE_KEY);
+    if (!raw) return { position: 'bottom', autoTuckInGame: true };
+    const parsed = JSON.parse(raw) as Partial<NavPrefs>;
+    return {
+      position: parsed.position === 'top' ? 'top' : 'bottom',
+      autoTuckInGame:
+        typeof parsed.autoTuckInGame === 'boolean'
+          ? parsed.autoTuckInGame
+          : true,
+    };
+  } catch {
+    return { position: 'bottom', autoTuckInGame: true };
+  }
+}
 
 export default function App() {
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -31,6 +65,8 @@ export default function App() {
   const [customTheme, setCustomTheme] = useState<CustomThemeConfig | null>(() =>
     getSavedCustomTheme()
   );
+  const [navPrefs, setNavPrefs] = useState<NavPrefs>(() => getSavedNavPrefs());
+  const [dockTucked, setDockTucked] = useState<boolean>(false);
   const [customThemeModalOpen, setCustomThemeModalOpen] = useState(false);
   const [pendingIncomingTheme, setPendingIncomingTheme] =
     useState<CustomThemeConfig | null>(() => {
@@ -45,6 +81,13 @@ export default function App() {
   const [soloGame, setSoloGame] = useState<{
     mode: GameMode;
     ticket: GameTicket;
+    housieView?: OfflineHousieView;
+  } | null>(null);
+  const [offlineBoard, setOfflineBoard] = useState<{
+    mode: OfflineBoardMode;
+    playerNames: string[];
+    playerCoinPacks?: CoinIconPackId[];
+    snakesLaddersDifficulty?: SnakesLaddersDifficulty;
   } | null>(null);
 
   const activeThemeOption =
@@ -58,6 +101,14 @@ export default function App() {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {}
   }, [theme, resolvedCustomTheme.isLight]);
+
+  const handleChangeNavPrefs = (next: NavPrefs) => {
+    setNavPrefs(next);
+    try {
+      localStorage.setItem(NAV_PREFS_STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+  };
+
   const customCssVars = useMemo(
     () =>
       theme === 'custom'
@@ -76,20 +127,26 @@ export default function App() {
         : 'rgba(11, 15, 25, 0.45)'
       : activeThemeOption.backdropOverlay;
 
-  const initialRoomCode = useMemo(() => {
+  const { initialRoomCode, initialRoomGuid } = useMemo(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      return (params.get('room') || '')
+      const code = (params.get('room') || '')
         .toUpperCase()
         .replace(/[^A-Z0-9]/g, '')
         .slice(0, 6);
+      const rawGuid = (params.get('guid') || '').trim();
+      return {
+        initialRoomCode: code,
+        initialRoomGuid: isValidGuid(rawGuid) ? rawGuid : '',
+      };
     } catch {
-      return '';
+      return { initialRoomCode: '', initialRoomGuid: '' };
     }
   }, []);
 
   const {
     connectionPhase,
+    signalingStatus,
     roomState,
     myPlayerId,
     isHost,
@@ -108,6 +165,8 @@ export default function App() {
     createRoom,
     joinRoom,
     leaveRoom,
+    endGameForAll,
+    reconnectHost,
     shuffleTicket,
     updateHousiePrizeLimits,
     startGame,
@@ -116,6 +175,10 @@ export default function App() {
     setAutoDrawInterval,
     toggleDaubNumber,
     claimWin,
+    rollBoardDice,
+    moveLudoToken,
+    drawCandyCard,
+    updateMyCoinPack,
     playAgain,
     finishRoundEarly,
     shareThemeToRoom,
@@ -145,14 +208,34 @@ export default function App() {
     setSoundEnabled(next);
   };
 
+  const isBoardRoom =
+    roomState?.mode === 'SNAKES_LADDERS' ||
+    roomState?.mode === 'LUDO' ||
+    roomState?.mode === 'CANDY_LAND';
+
   const inOnlineRoom =
     connectionPhase === 'IN_ROOM' &&
     Boolean(roomState) &&
     Boolean(myPlayerId) &&
-    Boolean(myTicket);
+    (isBoardRoom || Boolean(myTicket));
 
   const isActiveGameSession =
-    (inOnlineRoom && roomState?.phase === 'PLAYING') || Boolean(soloGame);
+    (inOnlineRoom && roomState?.phase === 'PLAYING') ||
+    Boolean(soloGame) ||
+    Boolean(offlineBoard);
+
+  // Respect "Tuck in Game" user preference automatically when entering/leaving active gameplay
+  useEffect(() => {
+    if (navPrefs.position !== 'bottom') {
+      setDockTucked(false);
+      return;
+    }
+    if (navPrefs.autoTuckInGame) {
+      setDockTucked(isActiveGameSession);
+    }
+  }, [isActiveGameSession, navPrefs.autoTuckInGame, navPrefs.position]);
+
+  const bottomDockVisible = navPrefs.position === 'bottom' && !dockTucked;
 
   useEffect(() => {
     if (!isActiveGameSession) return;
@@ -202,37 +285,79 @@ export default function App() {
         <Header
           roomState={inOnlineRoom ? roomState : null}
           myPlayerId={inOnlineRoom ? myPlayerId : null}
+          isHost={isHost}
+          signalingStatus={signalingStatus}
+          onReconnectHost={reconnectHost}
           soloModeLabel={
-            !inOnlineRoom && soloGame
-              ? MODE_CONFIGS[soloGame.mode].shortLabel
+            !inOnlineRoom
+              ? offlineBoard
+                ? `${MODE_CONFIGS[offlineBoard.mode].shortLabel} · Pass & Play`
+                : soloGame
+                ? soloGame.mode === 'HOUSIE_99' &&
+                  soloGame.housieView === 'CALLER'
+                  ? 'Housie 99 · Number Picker'
+                  : soloGame.mode === 'HOUSIE_99' &&
+                    soloGame.housieView === 'BOTH'
+                  ? 'Housie 99 · Picker & Ticket'
+                  : MODE_CONFIGS[soloGame.mode].shortLabel
+                : null
               : null
           }
           soundEnabled={soundEnabled}
           theme={theme}
           customTheme={customTheme}
           sharedRoomThemes={sharedRoomThemes}
+          navPrefs={navPrefs}
+          dockTucked={dockTucked}
+          inActiveGame={isActiveGameSession}
+          onChangeNavPrefs={handleChangeNavPrefs}
+          onSetDockTucked={setDockTucked}
           onChangeTheme={setTheme}
           onOpenCustomTheme={() => setCustomThemeModalOpen(true)}
           onShareThemeToRoom={shareThemeToRoom}
           onApplySharedTheme={applySharedCustomTheme}
           onToggleSound={handleToggleSound}
-          onLeaveRoom={leaveRoom}
-          onExitSolo={() => setSoloGame(null)}
+          onLeaveRoom={isHost ? endGameForAll : leaveRoom}
+          onExitSolo={() => {
+            setSoloGame(null);
+            setOfflineBoard(null);
+          }}
         />
 
-        {inOnlineRoom && roomState && myPlayerId && myTicket ? (
+        {inOnlineRoom && roomState && myPlayerId ? (
           roomState.phase === 'LOBBY' ? (
             <LobbyBento
               roomState={roomState}
               myPlayerId={myPlayerId}
               isHost={isHost}
+              signalingStatus={signalingStatus}
+              onReconnectHost={reconnectHost}
               myTicket={myTicket}
               hostAccessKey={hostAccessKey}
+              theme={theme}
+              customTheme={customTheme}
+              bottomDockVisible={bottomDockVisible}
               onShuffleTicket={shuffleTicket}
               onUpdateHousiePrizeLimits={updateHousiePrizeLimits}
+              onUpdateMyCoinPack={updateMyCoinPack}
               onStartGame={startGame}
             />
-          ) : (
+          ) : isBoardRoom ? (
+            <BoardGameArena
+              roomState={roomState}
+              myPlayerId={myPlayerId}
+              isHost={isHost}
+              theme={theme}
+              customTheme={customTheme}
+              bottomDockVisible={bottomDockVisible}
+              onRollDice={rollBoardDice}
+              onMoveLudoToken={moveLudoToken}
+              onDrawCandyCard={drawCandyCard}
+              onUpdateMyCoinPack={updateMyCoinPack}
+              onPlayAgain={playAgain}
+              onFinishRound={finishRoundEarly}
+            />
+          ) : myTicket ? (
             <GameArena
               roomState={roomState}
               myPlayerId={myPlayerId}
@@ -240,6 +365,7 @@ export default function App() {
               myTicket={myTicket}
               daubedNumbers={daubedNumbers}
               autoDaub={autoDaub}
+              bottomDockVisible={bottomDockVisible}
               onToggleAutoDaub={() => setAutoDaub((v) => !v)}
               onToggleDaub={toggleDaubNumber}
               onPickBingoNumber={pickBingoNumber}
@@ -249,23 +375,49 @@ export default function App() {
               onPlayAgain={playAgain}
               onFinishRound={finishRoundEarly}
             />
-          )
+          ) : null
+        ) : offlineBoard ? (
+          <OfflineBoardArena
+            mode={offlineBoard.mode}
+            playerNames={offlineBoard.playerNames}
+            playerCoinPacks={offlineBoard.playerCoinPacks}
+            snakesLaddersDifficulty={offlineBoard.snakesLaddersDifficulty}
+            theme={theme}
+            customTheme={customTheme}
+            bottomDockVisible={bottomDockVisible}
+          />
         ) : soloGame ? (
           <SoloTicketArena
             initialMode={soloGame.mode}
             initialTicket={soloGame.ticket}
+            initialHousieView={soloGame.housieView}
+            bottomDockVisible={bottomDockVisible}
             onExit={() => setSoloGame(null)}
           />
         ) : (
           <EntryScreen
             initialRoomCode={initialRoomCode}
+            initialRoomGuid={initialRoomGuid}
             connectionPhase={connectionPhase}
             pendingAuthInfo={pendingAuthInfo}
             errorMessage={errorMessage}
+            theme={theme}
+            customTheme={customTheme}
+            bottomDockVisible={bottomDockVisible}
             onClearError={() => setErrorMessage(null)}
             onCreateRoom={createRoom}
             onJoinRoom={joinRoom}
-            onStartSolo={(mode, ticket) => setSoloGame({ mode, ticket })}
+            onStartSolo={(mode, ticket, housieView) =>
+              setSoloGame({ mode, ticket, housieView })
+            }
+            onStartOfflineBoard={(mode, playerNames, options) =>
+              setOfflineBoard({
+                mode,
+                playerNames,
+                playerCoinPacks: options?.playerCoinPacks,
+                snakesLaddersDifficulty: options?.snakesLaddersDifficulty,
+              })
+            }
           />
         )}
       </div>
@@ -403,7 +555,7 @@ export default function App() {
         </div>
       )}
 
-      <OfflineIndicator />
+      <OfflineIndicator liftAboveDock={bottomDockVisible || isActiveGameSession} />
 
       {/* Winner Celebration Modal */}
       {inOnlineRoom && roomState && (
@@ -413,6 +565,7 @@ export default function App() {
           isHost={isHost}
           onDismiss={dismissWinnerBanner}
           onPlayAgain={playAgain}
+          onEndGameForAll={isHost ? endGameForAll : undefined}
         />
       )}
 

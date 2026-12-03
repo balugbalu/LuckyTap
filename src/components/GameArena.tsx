@@ -37,6 +37,7 @@ interface GameArenaProps {
   myTicket: GameTicket;
   daubedNumbers: number[];
   autoDaub: boolean;
+  bottomDockVisible?: boolean;
   onToggleAutoDaub: () => void;
   onToggleDaub: (num: number) => void;
   onPickBingoNumber: (num: number) => void;
@@ -71,6 +72,7 @@ export function GameArena({
   myTicket,
   daubedNumbers,
   autoDaub,
+  bottomDockVisible = false,
   onToggleAutoDaub,
   onToggleDaub,
   onPickBingoNumber,
@@ -208,7 +210,11 @@ export function GameArena({
   };
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 py-5 pb-28 sm:px-6 lg:py-7 lg:pb-10 space-y-5">
+    <main
+      className={`mx-auto w-full max-w-7xl px-4 py-5 sm:px-6 lg:py-7 space-y-5 ${
+        bottomDockVisible ? 'pb-40 lg:pb-28' : 'pb-28 lg:pb-10'
+      }`}
+    >
       {/* ALWAYS AT THE TOP: Winning Criteria & Live Prize Progress */}
       <section className="glass-surface rounded-3xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -639,7 +645,18 @@ export function GameArena({
       )}
 
       {/* Mobile Sticky Thumb-Zone Action Bar */}
-      <div className="theme-sticky-bar fixed bottom-0 left-0 right-0 z-30 border-t px-4 py-2.5 backdrop-blur-xl lg:hidden">
+      <div
+        className={
+          bottomDockVisible
+            ? 'theme-sticky-bar fixed left-3 right-3 z-30 rounded-2xl border px-3 py-2 shadow-xl backdrop-blur-xl lg:hidden'
+            : 'theme-sticky-bar fixed bottom-0 left-0 right-0 z-30 border-t px-4 py-2.5 backdrop-blur-xl lg:hidden'
+        }
+        style={
+          bottomDockVisible
+            ? { bottom: 'calc(84px + env(safe-area-inset-bottom))' }
+            : undefined
+        }
+      >
         <div className="mx-auto flex max-w-xl items-center gap-3">
           <button
             type="button"
